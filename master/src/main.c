@@ -29,8 +29,7 @@ int main(int argc, char* argv[]) {
 		abort();
 	}
 
-	// Usando el config creado previamente, leemos los valores del config y los 
-	// dejamos en las variables 'ip', 'puerto' y 'valor'
+	// Usando el config creado previamente, leemos los valores del config
 	puerto_escucha = config_get_int_value(config, "PUERTO_ESCUCHA");
 	algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
@@ -56,7 +55,15 @@ int main(int argc, char* argv[]) {
 
     int conexion_cliente = esperar_cliente(conexion_servidor);
 
-    atender_cliente(conexion_cliente, logger);
+    t_query query_recibida = atender_cliente(conexion_cliente, logger);
+
+    int id_query = asignar_id(query_recibida);
+
+    int conexion_worker = crear_conexion("127.0.0.1", "9003");
+
+    // t_query query_enviar = query(id_query, archivo_query, prioridad);
+
+    paquete(conexion_worker, query_enviar);
 
     terminar_programa(conexion_servidor, logger, config);
 
@@ -78,9 +85,14 @@ int atender_cliente(int conexion_cliente, t_log* logger)
             int* prioridad = (int*)list_get(lista, 1);
             log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: <QUERY_ID>. Nivel multiprogramación <CANTIDAD>",
                             archivo_query, *prioridad);
+
+            t_query query_recibida = query(archivo_query, *prioridad);
+            
             free(archivo_query);
             free(prioridad);
             list_destroy(lista);
+            
+            return query_recibida;
             break;
         case -1:
             log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query <QUERY_ID> con prioridad <PRIORIDAD>. Nivel multiprogramación <CANTIDAD>");
@@ -107,15 +119,16 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void paquete(int conexion)
+void paquete(int conexion, t_query query_enviar)
 {
-	// Ahora toca lo divertido!
-	char* leido;
 	t_paquete* paquete = crear_paquete();
 
-	// ¡No te olvides de liberar las lineas antes de regresar!
-	enviar_paquete(paquete, conexion);
-	eliminar_paquete(paquete);
+    agregar_a_paquete(paquete, &(query_enviar.id), sizeof(int));
+    agregar_a_paquete(paquete, query_enviar.archivo_query, strlen(query_enviar.archivo_query) + 1);
+
+    enviar_paquete(paquete, conexion);
+
+    eliminar_paquete(paquete);
 }
 
 void terminar_programa(int conexion, t_log* logger, t_config* config)
@@ -125,4 +138,11 @@ void terminar_programa(int conexion, t_log* logger, t_config* config)
 	log_destroy(logger);
 	config_destroy(config);
 	liberar_conexion(conexion);
+}
+
+t_query query(char* archivo_query, int prioridad) {
+    t_query query;
+    query.archivo_query = archivo_query;
+    query.prioridad = prioridad;
+    return query;
 }
