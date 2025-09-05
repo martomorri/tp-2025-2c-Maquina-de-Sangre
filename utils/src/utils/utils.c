@@ -172,11 +172,14 @@ void* recibir_buffer(int* size, int socket_cliente)
 	return buffer;
 }
 
-void recibir_mensaje(int socket_cliente)
+char* recibir_mensaje(int socket_cliente)
 {
 	int size;
 	char* buffer = recibir_buffer(&size, socket_cliente);
+	char* mensaje = malloc(strlen(buffer) + 1);
+	strcpy(mensaje, buffer);
 	free(buffer);
+	return mensaje;
 }
 
 t_list* recibir_paquete(int socket_cliente)

@@ -12,7 +12,7 @@ int main(int argc, char* argv[]) {
     int conexion_servidor;
 
     char* archivo_config = argv[1];
-    int id_worker = atoi(argv[2]);
+    char* id_worker = argv[2];
 
     char* ip_master;
     int puerto_master;
@@ -57,50 +57,24 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Logger Iniciado");
 
-    char puerto_str[6];
-    sprintf(puerto_str, "%d", puerto_master);
+    char puerto_master_str[6];
+    sprintf(puerto_master_str, "%d", puerto_master);
 
-    conexion_servidor = iniciar_servidor(puerto_str);
+    int conexion_master = crear_conexion(ip_master, puerto_master_str);
 
-    log_debug(logger, "## Worker listo para recibir mensajes de Master");
+    enviar_mensaje(id_worker, conexion_master);
 
-    int conexion_master = esperar_cliente(conexion_servidor);
+    t_list* lista = recibir_paquete(conexion_master);
+    int* query_id = list_get(lista, 0);
+    char* path_query = list_get(lista, 1);
+    
+    log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
 
-    atender_cliente(conexion_master, logger);
+    list_destroy_and_destroy_elements(lista, free);
 
     terminar_programa(conexion_servidor, logger, config);
     
     return 0;
-}
-
-int atender_cliente(int conexion_cliente, t_log* logger)
-{
-    t_list* lista;
-    while (1) {
-        int cod_op = recibir_operacion(conexion_cliente);
-        switch (cod_op) {
-        case MENSAJE:
-            recibir_mensaje(conexion_cliente);
-            break;
-        case PAQUETE:
-            lista = recibir_paquete(conexion_cliente);
-            int* id_query = (int*)list_get(lista, 0);
-            char* path_query = list_get(lista, 1);
-            log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s",
-                            *id_query, path_query);
-            free(id_query);
-            free(path_query);
-            list_destroy(lista);
-            break;
-        case -1:
-            log_debug(logger, "## Se desconecto el Master. Finalizando el programa");
-            return EXIT_FAILURE;
-        default:
-            log_warning(logger, "## Operacion desconocida. No quieras meter la pata");
-            break;
-        }
-    }
-    return EXIT_SUCCESS;
 }
 
 t_log* iniciar_logger(t_log_level log_level)

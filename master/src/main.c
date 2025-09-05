@@ -55,38 +55,40 @@ int main(int argc, char* argv[]) {
 
     int conexion_cliente = esperar_cliente(conexion_servidor);
 
-    t_query query_recibida = atender_cliente(conexion_cliente, logger);
+    t_list* lista_workers = list_create();
 
-    int id_query = asignar_id(query_recibida);
+    t_queue* cola_ready_queries = queue_create();
 
-    int conexion_worker = crear_conexion("127.0.0.1", "9003");
-
-    // t_query query_enviar = query(id_query, archivo_query, prioridad);
-
-    paquete(conexion_worker, query_enviar);
+    atender_cliente(conexion_cliente, logger, lista_workers, cola_ready_queries);
 
     terminar_programa(conexion_servidor, logger, config);
 
     return 0;
 }
 
-int atender_cliente(int conexion_cliente, t_log* logger)
+int atender_cliente(int conexion_cliente, t_log* logger, t_list* lista_workers, t_queue* cola_ready_queries)
 {
     t_list* lista;
     while (1) {
         int cod_op = recibir_operacion(conexion_cliente);
         switch (cod_op) {
         case MENSAJE:
-            recibir_mensaje(conexion_cliente);
+            char* id_worker = recibir_mensaje(conexion_cliente);
+            list_add(lista_workers, id_worker);
+            log_info(logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", id_worker, list_size(lista_workers));
             break;
         case PAQUETE:
             lista = recibir_paquete(conexion_cliente);
             char* archivo_query = list_get(lista, 0);
             int* prioridad = (int*)list_get(lista, 1);
-            log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: <QUERY_ID>. Nivel multiprogramación <CANTIDAD>",
-                            archivo_query, *prioridad);
 
             t_query query_recibida = query(archivo_query, *prioridad);
+            queue_push(cola_ready_queries, query_recibida);
+            int id_query = asignar_id_query(query_recibida, cola_ready_queries);
+            
+            log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprogramación %d",
+                            archivo_query, *prioridad, id_query, list_size(lista_workers));
+
             
             free(archivo_query);
             free(prioridad);
