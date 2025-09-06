@@ -1,8 +1,6 @@
 #ifndef UTILS_H_
 #define UTILS_H_
 
-#define _POSIX_C_SOURCE 200112L
-
 #include<stdio.h>
 #include<stdlib.h>
 #include<signal.h>
@@ -22,6 +20,11 @@ typedef enum
 	MENSAJE,
 	PAQUETE
 }op_code;
+
+typedef enum {
+    MODULO_QUERY_CONTROL,
+    MODULO_WORKER
+} modulo;
 
 typedef struct
 {
@@ -46,10 +49,10 @@ void liberar_conexion(int socket_cliente);
 void eliminar_paquete(t_paquete* paquete);
 void* recibir_buffer(int*, int);
 
-int iniciar_servidor(char*);
+int iniciar_servidor(char*, t_log*);
 int esperar_cliente(int);
 t_list* recibir_paquete(int);
-void recibir_mensaje(int);
+char* recibir_mensaje(int);
 int recibir_operacion(int);
 
 #endif /* UTILS_H_ */

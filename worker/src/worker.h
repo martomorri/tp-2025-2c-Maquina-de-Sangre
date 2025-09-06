@@ -5,7 +5,7 @@
 
 t_log* iniciar_logger(t_log_level);
 t_config* iniciar_config(char*);
-void paquete(int);
+void paquete(int, int, int);
 void terminar_programa(int, t_log*, t_config*);
 
 #endif /* WORKER_H_ */

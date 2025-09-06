@@ -12,12 +12,12 @@ int main(int argc, char* argv[]) {
     int conexion_servidor;
 
     char* archivo_config = argv[1];
-    char* id_worker = argv[2];
+    int id_worker = atoi(argv[2]);
 
     char* ip_master;
-    int puerto_master;
+    char* puerto_master;
     char* ip_storage;
-    int puerto_storage;
+    char* puerto_storage;
     int tam_memoria;
     int retardo_memoria;
     char* algoritmo_reemplazo;
@@ -37,9 +37,9 @@ int main(int argc, char* argv[]) {
 	}
 
     ip_master = config_get_string_value(config, "IP_MASTER");
-    puerto_master = config_get_int_value(config, "PUERTO_MASTER");
+    puerto_master = config_get_string_value(config, "PUERTO_MASTER");
     ip_storage = config_get_string_value(config, "IP_STORAGE");
-    puerto_storage = config_get_int_value(config, "PUERTO_STORAGE");
+    puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
     tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
     retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     algoritmo_reemplazo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
@@ -57,12 +57,9 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Logger Iniciado");
 
-    char puerto_master_str[6];
-    sprintf(puerto_master_str, "%d", puerto_master);
+    int conexion_master = crear_conexion(ip_master, puerto_master);
 
-    int conexion_master = crear_conexion(ip_master, puerto_master_str);
-
-    enviar_mensaje(id_worker, conexion_master);
+    paquete(conexion_master, MODULO_WORKER, id_worker);
 
     t_list* lista = recibir_paquete(conexion_master);
     int* query_id = list_get(lista, 0);
@@ -91,15 +88,16 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void paquete(int conexion)
+void paquete(int conexion, int modulo, int id_worker)
 {
-	// Ahora toca lo divertido!
-	char* leido;
 	t_paquete* paquete = crear_paquete();
 
-	// ¡No te olvides de liberar las lineas antes de regresar!
-	enviar_paquete(paquete, conexion);
-	eliminar_paquete(paquete);
+    agregar_a_paquete(paquete, &(modulo), sizeof(int));
+    agregar_a_paquete(paquete, &(id_worker.prioridad), sizeof(int));
+
+    enviar_paquete(paquete, conexion);
+
+    eliminar_paquete(paquete);
 }
 
 void terminar_programa(int conexion, t_log* logger, t_config* config)

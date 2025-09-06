@@ -15,7 +15,7 @@ int main(int argc, char* argv[]) {
 
     int conexion;
 	char* ip_master;
-	int puerto_master;
+	char* puerto_master;
 	t_log_level log_level;
 
 	t_log* logger;
@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
 
 	// Usando el config creado previamente, leemos los valores del config
 	ip_master = config_get_string_value(config, "IP_MASTER");
-	puerto_master = config_get_int_value(config, "PUERTO_MASTER");
+	puerto_master = config_get_string_value(config, "PUERTO_MASTER");
 	log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
 
     logger = iniciar_logger(log_level);
@@ -46,11 +46,8 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Logger Iniciado");
 
-    char puerto_str[6];
-    sprintf(puerto_str, "%d", puerto_master);
-
     // Creamos una conexión hacia el servidor
-	conexion = crear_conexion(ip_master, puerto_str);
+	conexion = crear_conexion(ip_master, puerto_master);
 
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %d", ip_master, puerto_master);
 

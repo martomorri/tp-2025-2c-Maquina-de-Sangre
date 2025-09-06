@@ -12,7 +12,7 @@ int main(int argc, char* argv[]) {
     char* archivo_config = argv[1];
 
     int conexion_servidor;
-	int puerto_escucha;
+	char* puerto_escucha;
 	char* algoritmo_planificacion;
     int tiempo_aging;
 	t_log_level log_level;
@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Usando el config creado previamente, leemos los valores del config
-	puerto_escucha = config_get_int_value(config, "PUERTO_ESCUCHA");
+	puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
 	algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
 	log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
@@ -46,10 +46,7 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Logger Iniciado");
 
-    char puerto_str[6];
-    sprintf(puerto_str, "%d", puerto_escucha);
-
-    conexion_servidor = iniciar_servidor(puerto_str);
+    conexion_servidor = iniciar_servidor(puerto_escucha, logger);
 
     log_debug(logger, "## Master listo para recibir mensajes de Query Control");
 
@@ -66,45 +63,83 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-int atender_cliente(int conexion_cliente, t_log* logger, t_list* lista_workers, t_queue* cola_ready_queries)
+void atender_cliente(int conexion_cliente, t_log* logger, t_list* lista_workers, t_queue* cola_ready_queries)
 {
-    t_list* lista;
     while (1) {
-        int cod_op = recibir_operacion(conexion_cliente);
-        switch (cod_op) {
-        case MENSAJE:
-            char* id_worker = recibir_mensaje(conexion_cliente);
-            list_add(lista_workers, id_worker);
-            log_info(logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", id_worker, list_size(lista_workers));
-            break;
-        case PAQUETE:
-            lista = recibir_paquete(conexion_cliente);
-            char* archivo_query = list_get(lista, 0);
-            int* prioridad = (int*)list_get(lista, 1);
+        // Primer paquete = handshake
+        t_list* handshake = recibir_paquete(conexion_cliente);
+        int modulo_id = *(int*) list_get(handshake, 0);
 
-            t_query query_recibida = query(archivo_query, *prioridad);
-            queue_push(cola_ready_queries, query_recibida);
-            int id_query = asignar_id_query(query_recibida, cola_ready_queries);
-            
-            log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprogramación %d",
-                            archivo_query, *prioridad, id_query, list_size(lista_workers));
+        switch (modulo_id) {
+            case MODULO_QUERY_CONTROL:
+                atender_query_control(handshake, logger, cola_ready_queries, lista_workers);
+                break;
 
-            
-            free(archivo_query);
-            free(prioridad);
-            list_destroy(lista);
-            
-            return query_recibida;
-            break;
-        case -1:
-            log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query <QUERY_ID> con prioridad <PRIORIDAD>. Nivel multiprogramación <CANTIDAD>");
-            return EXIT_FAILURE;
-        default:
-            log_warning(logger, "## Operacion desconocida. No quieras meter la pata");
-            break;
+            case MODULO_WORKER:
+                atender_worker(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers);
+                break;
+
+            default:
+                log_warning(logger, "## Se conectó un módulo desconocido (id=%d)", modulo_id);
+                close(conexion_cliente);
+                break;
         }
+
+        // liberar handshake cuando ya no haga falta
+        list_destroy_and_destroy_elements(handshake, free);
     }
-    return EXIT_SUCCESS;
+}
+
+void atender_query_control(t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers) {
+    char* archivo_query = list_get(lista, 1);
+    int* prioridad = (int*) list_get(lista, 2);
+
+    // reservamos memoria para la query
+    t_query* query_recibida = malloc(sizeof(t_query));
+    query_recibida->id = asignar_id_query(cola_ready_queries);
+    query_recibida->archivo_query = strdup(archivo_query);
+    query_recibida->prioridad = *prioridad;
+
+    // guardamos en la cola
+    queue_push(cola_ready_queries, query_recibida);
+
+    // log obligatorio
+    log_info(logger,
+        "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprogramación %d",
+        query_recibida->archivo_query,
+        query_recibida->prioridad,
+        query_recibida->id,
+        list_size(lista_workers));
+}
+
+int asignar_id_query(t_queue* cola_ready_queries)
+{
+    int id_query;
+    if (queue_is_empty(cola_ready_queries)) id_query = 0;
+    else {
+        t_query* ultima_query = queue_peek(cola_ready_queries);
+        id_query = ultima_query->id + 1;
+    }
+
+    return id_query;
+}
+
+void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers)
+{
+    char* id_worker = list_get(lista, 1);
+
+    // copiás el valor en memoria propia para que no dependa del handshake
+    int* id_worker_copy = malloc(sizeof(int));
+    *id_worker_copy = *id_worker;
+
+    list_add(lista_workers, id_worker_copy);
+
+    log_info(logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d",
+                *id_worker_copy, list_size(lista_workers));
+    
+    t_query* query = queue_pop(cola_ready_queries);
+    enviar_query_worker(conexion_worker, *query);
+    liberar_query(query);
 }
 
 t_log* iniciar_logger(t_log_level log_level)
@@ -121,7 +156,7 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void paquete(int conexion, t_query query_enviar)
+void enviar_query_worker(int conexion, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
 
@@ -142,9 +177,18 @@ void terminar_programa(int conexion, t_log* logger, t_config* config)
 	liberar_conexion(conexion);
 }
 
-t_query query(char* archivo_query, int prioridad) {
+t_query query(int id_query, char* archivo_query, int prioridad) {
     t_query query;
+    query.id = id_query;
     query.archivo_query = archivo_query;
     query.prioridad = prioridad;
     return query;
+}
+
+void liberar_query(t_query* query)
+{
+    free(query->id);
+    free(query->archivo_query);
+    free(query->prioridad);
+    free(query);
 }

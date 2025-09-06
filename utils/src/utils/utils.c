@@ -109,12 +109,12 @@ void liberar_conexion(int socket_cliente)
 	close(socket_cliente);
 }
 
-int iniciar_servidor(char* puerto)
+int iniciar_servidor(char* puerto, t_log* logger)
 {
 	int err;
 	int socket_servidor;
 
-	struct addrinfo hints, *servinfo, *p;
+	struct addrinfo hints, *servinfo;
 
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_family = AF_INET;
@@ -123,18 +123,38 @@ int iniciar_servidor(char* puerto)
 
 	err = getaddrinfo(NULL, puerto, &hints, &servinfo);
 
+	if (err == -1) {
+		log_error(logger, "## Error en obtener la dirección del puerto");
+	}
+
 	// Creamos el socket de escucha del servidor
 	socket_servidor = socket(servinfo->ai_family,
 							 servinfo->ai_socktype,
 							 servinfo->ai_protocol);
 
+	if (socket_servidor == -1) {
+		log_error(logger, "## Error al crear el socket");
+	}
+
 	// Asociamos el socket a un puerto
-	err = setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int));
+	err = setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int));
+
+	if (err == -1) {
+		log_error(logger, "## Error en asociar el socket al puerto");
+	}
 
 	err = bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen);
 
+	if (err == -1) {
+		log_error(logger, "## Error al bindear el socket");
+	}
+
 	// Escuchamos las conexiones entrantes
 	err = listen(socket_servidor, SOMAXCONN);
+
+	if (err == -1) {
+		log_error(logger, "## Error al escuchar conexiones");
+	}
 
 	freeaddrinfo(servinfo);
 
