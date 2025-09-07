@@ -59,15 +59,19 @@ int main(int argc, char* argv[]) {
 
     int conexion_master = crear_conexion(ip_master, puerto_master);
 
-    paquete(conexion_master, MODULO_WORKER, id_worker);
+    handshake_master(conexion_master, MODULO_WORKER, id_worker);
 
-    t_list* lista = recibir_paquete(conexion_master);
+    esperar_respuesta_master(conexion_master, logger);
+
+    handshake_storage();
+
+    /*t_list* lista = recibir_paquete(conexion_master);
     int* query_id = list_get(lista, 0);
     char* path_query = list_get(lista, 1);
     
     log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
 
-    list_destroy_and_destroy_elements(lista, free);
+    list_destroy_and_destroy_elements(lista, free);*/
 
     terminar_programa(conexion_servidor, logger, config);
     
@@ -88,16 +92,57 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void paquete(int conexion, int modulo, int id_worker)
+void handshake_master(int conexion, int modulo, int id_worker)
 {
 	t_paquete* paquete = crear_paquete();
 
     agregar_a_paquete(paquete, &(modulo), sizeof(int));
-    agregar_a_paquete(paquete, &(id_worker.prioridad), sizeof(int));
+    agregar_a_paquete(paquete, &(id_worker), sizeof(int));
 
     enviar_paquete(paquete, conexion);
 
     eliminar_paquete(paquete);
+}
+
+void esperar_respuesta_master(int conexion_master, t_log* logger)
+{
+    while (1) {
+        int cod_op = recibir_operacion(conexion_master);
+
+        switch (cod_op) {
+            case PAQUETE: {
+                // Recibo la query enviada por el Master
+                t_list* lista = recibir_paquete(conexion_master);
+                int* query_id = list_get(lista, 0);
+                char* path_query = list_get(lista, 1);
+
+                log_info(logger,
+                    "## Query %d: Se recibe la Query. El path de operaciones es: %s",
+                    *query_id, path_query);
+
+                // Acá iría la lógica de ejecutar la query
+                // ejecutar_query(*query_id, path_query);
+
+                list_destroy_and_destroy_elements(lista, free);
+                break;
+            }
+
+            case MENSAJE: {
+                char* mensaje = recibir_mensaje(conexion_master);
+                log_info(logger, "## Mensaje recibido del Master: %s", mensaje);
+                free(mensaje);
+                break;
+            }
+
+            case -1:
+                log_error(logger, "## Master se desconectó, finalizando Worker");
+                return EXIT_FAILURE;
+
+            default:
+                log_warning(logger, "## Operación desconocida recibida de Master");
+                break;
+        }
+    }
 }
 
 void terminar_programa(int conexion, t_log* logger, t_config* config)

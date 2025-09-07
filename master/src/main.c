@@ -138,7 +138,9 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                 *id_worker_copy, list_size(lista_workers));
     
     t_query* query = queue_pop(cola_ready_queries);
-    enviar_query_worker(conexion_worker, *query);
+    respuesta_handshake_worker(conexion_worker, *query);
+    log_info(logger, "## Se envía la Query %d al Worker %d", query->id, *id_worker_copy);
+
     liberar_query(query);
 }
 
@@ -156,7 +158,7 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void enviar_query_worker(int conexion, t_query query_enviar)
+void respuesta_handshake_worker(int conexion, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
 

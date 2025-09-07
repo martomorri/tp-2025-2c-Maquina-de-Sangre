@@ -53,9 +53,11 @@ int main(int argc, char* argv[]) {
 
     t_query query_enviar = query(archivo_query, prioridad);
 
-    paquete(conexion, query_enviar);
+    handshake_master(conexion, query_enviar);
 
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
+
+	esperar_respuesta_master();
 
     terminar_programa(conexion, logger, config);
 
@@ -76,7 +78,7 @@ t_config* iniciar_config(char* archivo_config)
 	return nuevo_config;
 }
 
-void paquete(int conexion, t_query query_enviar)
+void handshake_master(int conexion, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
 

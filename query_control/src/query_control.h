@@ -10,7 +10,7 @@ typedef struct {
 
 t_log* iniciar_logger(t_log_level);
 t_config* iniciar_config(char*);
-void paquete(int, t_query);
+void handshake_master(int, t_query);
 void terminar_programa(int, t_log*, t_config*);
 t_query query(char*, int);
 

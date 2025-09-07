@@ -5,7 +5,8 @@
 
 t_log* iniciar_logger(t_log_level);
 t_config* iniciar_config(char*);
-void paquete(int, int, int);
+void handshake_master(int, int, int);
+void esperar_respuesta_master(int, t_log*);
 void terminar_programa(int, t_log*, t_config*);
 
 #endif /* WORKER_H_ */
