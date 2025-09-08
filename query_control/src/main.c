@@ -35,12 +35,11 @@ int main(int argc, char* argv[]) {
 	puerto_master = config_get_string_value(config, "PUERTO_MASTER");
 	log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
 
-    logger = iniciar_logger(log_level);
+    logger = iniciar_logger(log_level, "Query Control");
 
     if (logger == NULL) {
-		// ¡No se pudo crear el logger!
-		// Terminemos el programa
-		printf("No se pudo crear el logger.");
+		printf("No se pudo crear el logger.\n");
+        config_destroy(config);
 		abort();
 	}
 
@@ -64,20 +63,6 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-t_log* iniciar_logger(t_log_level log_level)
-{
-	t_log* nuevo_logger = log_create("query_control.log", "Modulo Query Control", true, log_level);
-
-	return nuevo_logger;
-}
-
-t_config* iniciar_config(char* archivo_config)
-{
-	t_config* nuevo_config = config_create(archivo_config);
-
-	return nuevo_config;
-}
-
 void handshake_master(int conexion, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
@@ -88,15 +73,6 @@ void handshake_master(int conexion, t_query query_enviar)
     enviar_paquete(paquete, conexion);
 
     eliminar_paquete(paquete);
-}
-
-void terminar_programa(int conexion, t_log* logger, t_config* config)
-{
-	/* Y por ultimo, hay que liberar lo que utilizamos (conexion, log y config) 
-	  con las funciones de las commons y del TP mencionadas en el enunciado */
-	log_destroy(logger);
-	config_destroy(config);
-	liberar_conexion(conexion);
 }
 
 t_query query(char* archivo_query, int prioridad) {

@@ -1,5 +1,22 @@
 #include "utils.h"
 
+t_log* iniciar_logger(t_log_level log_level, char* modulo)
+{
+	char* path_logger = string_from_format("%s.log", string_to_lower(string_replace(modulo, " ", "_")));
+
+	char* nombre_logger = string_from_format("Modulo %s", modulo);
+
+	t_log* nuevo_logger = log_create(path_logger, nombre_logger, true, log_level);
+
+	return nuevo_logger;
+}
+
+t_config* iniciar_config(char* archivo_config)
+{
+	t_config* nuevo_config = config_create(archivo_config);
+
+	return nuevo_config;
+}
 
 void* serializar_paquete(t_paquete* paquete, int bytes)
 {
@@ -222,4 +239,13 @@ t_list* recibir_paquete(int socket_cliente)
 	}
 	free(buffer);
 	return valores;
+}
+
+void terminar_programa(int conexion, t_log* logger, t_config* config)
+{
+	/* Y por ultimo, hay que liberar lo que utilizamos (conexion, log y config) 
+	  con las funciones de las commons y del TP mencionadas en el enunciado */
+	log_destroy(logger);
+	config_destroy(config);
+	liberar_conexion(conexion);
 }

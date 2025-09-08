@@ -26,6 +26,17 @@ typedef enum {
     MODULO_WORKER
 } modulo;
 
+typedef struct {
+    int id_worker;
+    int id_query;
+} t_worker;
+
+typedef struct {
+    int conexion;
+    int modulo;
+    void* info;
+} t_cliente;
+
 typedef struct
 {
 	int size;
@@ -38,8 +49,8 @@ typedef struct
 	t_buffer* buffer;
 } t_paquete;
 
-
-
+t_log* iniciar_logger(t_log_level log_level, char* modulo);
+t_config* iniciar_config(char* archivo_config);
 int crear_conexion(char* ip, char* puerto);
 void enviar_mensaje(char* mensaje, int socket_cliente);
 t_paquete* crear_paquete(void);
@@ -54,5 +65,7 @@ int esperar_cliente(int);
 t_list* recibir_paquete(int);
 char* recibir_mensaje(int);
 int recibir_operacion(int);
+
+void terminar_programa(int, t_log*, t_config*);
 
 #endif /* UTILS_H_ */

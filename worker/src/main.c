@@ -46,12 +46,11 @@ int main(int argc, char* argv[]) {
     path_queries = config_get_string_value(config, "PATH_QUERIES");
     log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
 
-    logger = iniciar_logger(log_level);
+    logger = iniciar_logger(log_level, "Worker");
 
     if (logger == NULL) {
-		// ¡No se pudo crear el logger!
-		// Terminemos el programa
-		printf("No se pudo crear el logger.");
+		printf("No se pudo crear el logger.\n");
+        config_destroy(config);
 		abort();
 	}
 
@@ -59,40 +58,24 @@ int main(int argc, char* argv[]) {
 
     int conexion_master = crear_conexion(ip_master, puerto_master);
 
+    log_debug(logger, "## Worker %d se conecto con Master", id_worker);
+
     handshake_master(conexion_master, MODULO_WORKER, id_worker);
 
-    esperar_respuesta_master(conexion_master, logger);
+    // esperar_respuesta_master(conexion_master, logger);
 
-    handshake_storage();
+    int conexion_storage = crear_conexion(ip_storage, puerto_storage);
 
-    /*t_list* lista = recibir_paquete(conexion_master);
-    int* query_id = list_get(lista, 0);
-    char* path_query = list_get(lista, 1);
-    
-    log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
+    log_debug(logger, "## Worker %d se conecto con Storage", id_worker);
 
-    list_destroy_and_destroy_elements(lista, free);*/
+    handshake_storage(conexion_storage, id_worker, logger);
 
     terminar_programa(conexion_servidor, logger, config);
     
     return 0;
 }
 
-t_log* iniciar_logger(t_log_level log_level)
-{
-	t_log* nuevo_logger = log_create("worker.log", "Modulo Worker", true, log_level);
-
-	return nuevo_logger;
-}
-
-t_config* iniciar_config(char* archivo_config)
-{
-	t_config* nuevo_config = config_create(archivo_config);
-
-	return nuevo_config;
-}
-
-void handshake_master(int conexion, int modulo, int id_worker)
+void handshake_master(int conexion, int modulo, int id_worker, t_log* logger)
 {
 	t_paquete* paquete = crear_paquete();
 
@@ -102,6 +85,21 @@ void handshake_master(int conexion, int modulo, int id_worker)
     enviar_paquete(paquete, conexion);
 
     eliminar_paquete(paquete);
+
+    t_list* lista = recibir_paquete(conexion);
+    int* query_id = list_get(lista, 0);
+    char* path_query = list_get(lista, 1);
+    
+    log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
+
+    list_destroy_and_destroy_elements(lista, free);
+}
+
+void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
+{
+    enviar_mensaje(id_worker, conexion_storage);
+
+    
 }
 
 void esperar_respuesta_master(int conexion_master, t_log* logger)
@@ -143,13 +141,4 @@ void esperar_respuesta_master(int conexion_master, t_log* logger)
                 break;
         }
     }
-}
-
-void terminar_programa(int conexion, t_log* logger, t_config* config)
-{
-	/* Y por ultimo, hay que liberar lo que utilizamos (conexion, log y config) 
-	  con las funciones de las commons y del TP mencionadas en el enunciado */
-	log_destroy(logger);
-	config_destroy(config);
-	liberar_conexion(conexion);
 }
