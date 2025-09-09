@@ -30,16 +30,17 @@ int main(int argc, char* argv[]) {
 
     t_config* superblock_config = iniciar_config("superblock.config");
 
-    int block_size;
+    int fs_size, block_size;
 
-    puerto_escucha = config_get_int_value(config, "PUERTO_ESCUCHA");
+    puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     fresh_start = strcmp(config_get_string_value(config, "FRESH_START"), "TRUE");
     punto_montaje = config_get_string_value(config, "PUNTO_MONTAJE");
     retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
     retardo_acceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
     log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
 
-    block_size = config_get_int_value(superblock_config "BLOCK_SIZE");
+    fs_size = config_get_int_value(superblock_config, "FS_SIZE");
+    block_size = config_get_int_value(superblock_config, "BLOCK_SIZE");
 
     logger = iniciar_logger(log_level, "Storage");
 
@@ -61,6 +62,9 @@ int main(int argc, char* argv[]) {
 
     atender_workers(conexion_cliente, block_size, logger, lista_workers);
 
+    list_destroy_and_destroy_elements(lista_workers, liberar_worker);
+    terminar_programa(conexion_storage, logger, config);
+
     return 0;
 }
 
@@ -71,14 +75,14 @@ void inicializar_fs(int fresh_start, char* punto_montaje, t_log* logger)
         // TODO: crear directorios y archivos base
     } 
     else {
-        log_info(logger, "## Levantando File System existente en %s", punto_montaje);
+        log_debug(logger, "## Levantando File System existente en %s", punto_montaje);
         // TODO: leer estructuras ya existentes
     }
 }
 
 void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list* lista_workers)
 {
-    int id_worker = atoi(recibir_mensaje(conexion_cliente));
+    int id_worker = recibir_int(conexion_cliente);
 
     t_worker* worker = malloc(sizeof(t_worker));
     worker->id_worker = id_worker;
@@ -93,5 +97,20 @@ void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list
 
     log_info(logger, "## Se conecta el Worker %d - Cantidad de Workers: %d", id_worker, list_size(lista_workers));
 
-    enviar_mensaje(block_size, conexion_cliente);
+    enviar_int(block_size, conexion_cliente);
+
+    char buffer[1];
+    int status = recv(conexion_cliente, buffer, sizeof(buffer), 0);
+
+    if (status == 0) {
+        list_remove_element(lista_workers, worker);
+        log_info(logger, "## Se desconecta el Worker %d - Cantidad de Workers: %d",
+                        id_worker, list_size(lista_workers));
+
+        liberar_conexion(conexion_cliente);
+    } else if (status == -1) {
+        // Error de conexión
+        log_error(logger, "## Ocurrio un error desconocido; llego un mensaje de error del Worker");
+        liberar_conexion(conexion_cliente);
+    }
 }

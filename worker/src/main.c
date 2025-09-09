@@ -9,8 +9,6 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    int conexion_servidor;
-
     char* archivo_config = argv[1];
     int id_worker = atoi(argv[2]);
 
@@ -60,7 +58,7 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Worker %d se conecto con Master", id_worker);
 
-    handshake_master(conexion_master, MODULO_WORKER, id_worker);
+    handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
 
     // esperar_respuesta_master(conexion_master, logger);
 
@@ -70,7 +68,8 @@ int main(int argc, char* argv[]) {
 
     handshake_storage(conexion_storage, id_worker, logger);
 
-    terminar_programa(conexion_servidor, logger, config);
+    liberar_conexion(conexion_master);
+    terminar_programa(conexion_storage, logger, config);
     
     return 0;
 }
@@ -97,12 +96,14 @@ void handshake_master(int conexion, int modulo, int id_worker, t_log* logger)
 
 void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
 {
-    enviar_mensaje(id_worker, conexion_storage);
+    enviar_int(id_worker, conexion_storage);
 
-    
+    int block_size = recibir_int(conexion_storage);
+
+    log_debug(logger, "## El tamaño de bloque recibido desde Storage es de %d bytes", block_size);
 }
 
-void esperar_respuesta_master(int conexion_master, t_log* logger)
+/*void esperar_respuesta_master(int conexion_master, t_log* logger)
 {
     while (1) {
         int cod_op = recibir_operacion(conexion_master);
@@ -141,4 +142,4 @@ void esperar_respuesta_master(int conexion_master, t_log* logger)
                 break;
         }
     }
-}
+}*/

@@ -2,7 +2,9 @@
 
 t_log* iniciar_logger(t_log_level log_level, char* modulo)
 {
-	char* path_logger = string_from_format("%s.log", string_to_lower(string_replace(modulo, " ", "_")));
+	char* replace = string_replace(modulo, " ", "_");
+	string_to_lower(replace);
+	char* path_logger = string_from_format("%s.log", replace);
 
 	char* nombre_logger = string_from_format("Modulo %s", modulo);
 
@@ -78,6 +80,10 @@ void enviar_mensaje(char* mensaje, int socket_cliente)
 	eliminar_paquete(paquete);
 }
 
+void enviar_int(int valor, int socket_cliente)
+{
+    send(socket_cliente, &valor, sizeof(int), 0);
+}
 
 void crear_buffer(t_paquete* paquete)
 {
@@ -219,6 +225,15 @@ char* recibir_mensaje(int socket_cliente)
 	return mensaje;
 }
 
+int recibir_int(int socket_cliente)
+{
+    int valor;
+    if (recv(socket_cliente, &valor, sizeof(int), MSG_WAITALL) <= 0) {
+        return -1; // error o desconexión
+    }
+    return valor;
+}
+
 t_list* recibir_paquete(int socket_cliente)
 {
 	int size;
@@ -239,6 +254,12 @@ t_list* recibir_paquete(int socket_cliente)
 	}
 	free(buffer);
 	return valores;
+}
+
+void liberar_worker(void* elemento)
+{
+    t_worker* worker = (t_worker*) elemento;
+	free(worker);
 }
 
 void terminar_programa(int conexion, t_log* logger, t_config* config)

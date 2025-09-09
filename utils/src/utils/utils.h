@@ -53,6 +53,7 @@ t_log* iniciar_logger(t_log_level log_level, char* modulo);
 t_config* iniciar_config(char* archivo_config);
 int crear_conexion(char* ip, char* puerto);
 void enviar_mensaje(char* mensaje, int socket_cliente);
+void enviar_int(int, int);
 t_paquete* crear_paquete(void);
 void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
 void enviar_paquete(t_paquete* paquete, int socket_cliente);
@@ -64,8 +65,10 @@ int iniciar_servidor(char*, t_log*);
 int esperar_cliente(int);
 t_list* recibir_paquete(int);
 char* recibir_mensaje(int);
+int recibir_int(int);
 int recibir_operacion(int);
 
+void liberar_worker(void*);
 void terminar_programa(int, t_log*, t_config*);
 
 #endif /* UTILS_H_ */

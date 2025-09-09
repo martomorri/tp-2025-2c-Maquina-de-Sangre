@@ -48,7 +48,7 @@ int main(int argc, char* argv[]) {
     // Creamos una conexión hacia el servidor
 	conexion = crear_conexion(ip_master, puerto_master);
 
-    log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %d", ip_master, puerto_master);
+    log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
     t_query query_enviar = query(archivo_query, prioridad);
 
@@ -56,7 +56,7 @@ int main(int argc, char* argv[]) {
 
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
 
-	esperar_respuesta_master();
+	//esperar_respuesta_master();
 
     terminar_programa(conexion, logger, config);
 
