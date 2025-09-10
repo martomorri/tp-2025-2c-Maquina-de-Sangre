@@ -74,14 +74,16 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-void handshake_master(int conexion, int modulo, int id_worker, t_log* logger)
+void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
 {
 	t_paquete* paquete = crear_paquete();
 
-    agregar_a_paquete(paquete, &(modulo), sizeof(int));
+    agregar_a_paquete(paquete, &(modulo), sizeof(t_modulo));
     agregar_a_paquete(paquete, &(id_worker), sizeof(int));
 
     enviar_paquete(paquete, conexion);
+
+    log_debug(logger, "## Handshake enviado al Master");
 
     eliminar_paquete(paquete);
 

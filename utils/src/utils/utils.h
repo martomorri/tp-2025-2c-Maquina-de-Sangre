@@ -14,6 +14,7 @@
 #include<commons/collections/list.h>
 #include<commons/collections/queue.h>
 #include<assert.h>
+#include <pthread.h>
 
 typedef enum
 {
@@ -24,7 +25,7 @@ typedef enum
 typedef enum {
     MODULO_QUERY_CONTROL,
     MODULO_WORKER
-} modulo;
+} t_modulo;
 
 typedef struct {
     int id_worker;
@@ -33,7 +34,7 @@ typedef struct {
 
 typedef struct {
     int conexion;
-    int modulo;
+    t_modulo modulo;
     void* info;
 } t_cliente;
 

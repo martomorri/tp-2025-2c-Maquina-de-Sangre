@@ -52,21 +52,22 @@ int main(int argc, char* argv[]) {
 
     t_query query_enviar = query(archivo_query, prioridad);
 
-    handshake_master(conexion, query_enviar);
+    handshake_master(conexion, MODULO_QUERY_CONTROL, query_enviar);
 
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
 
-	//esperar_respuesta_master();
+	esperar_respuesta_master(conexion, logger);
 
     terminar_programa(conexion, logger, config);
 
     return 0;
 }
 
-void handshake_master(int conexion, t_query query_enviar)
+void handshake_master(int conexion, t_modulo modulo, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
 
+    agregar_a_paquete(paquete, &(modulo), sizeof(t_modulo));
     agregar_a_paquete(paquete, query_enviar.archivo_query, strlen(query_enviar.archivo_query) + 1);
     agregar_a_paquete(paquete, &(query_enviar.prioridad), sizeof(int));
 
@@ -80,4 +81,41 @@ t_query query(char* archivo_query, int prioridad) {
     query.archivo_query = archivo_query;
     query.prioridad = prioridad;
     return query;
+}
+
+void esperar_respuesta_master(int conexion_master, t_log* logger)
+{
+    while (1) {
+        int cod_op = recibir_operacion(conexion_master);
+
+        if (cod_op == -1) {
+            log_error(logger, "## Master se desconectó");
+            close(conexion_master);
+            break;
+        }
+
+        switch (cod_op)
+        {
+            case PAQUETE:
+                t_list* paquete = recibir_paquete(conexion_master);
+                char* archivo = list_get(paquete, 0);
+                char* contenido = list_get(paquete, 1);
+                log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo, contenido);
+
+                list_destroy_and_destroy_elements(paquete, free);
+                break;
+
+            case MENSAJE:
+                char* motivo = recibir_mensaje(conexion_master);
+                log_info(logger, "## Query Finalizada - %s", motivo);
+
+                free(motivo);
+                break;
+            
+            default:
+                log_warning(logger, "Operacion desconocida: %d", cod_op);
+                close(conexion_master);
+                break;
+        }
+    }
 }

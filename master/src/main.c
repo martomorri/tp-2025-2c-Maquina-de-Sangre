@@ -69,25 +69,47 @@ void atender_cliente(int conexion_cliente, t_log* logger, t_list* lista_workers,
 {
     t_list* lista_clientes = list_create();
     while (1) {
-        t_list* handshake = recibir_paquete(conexion_cliente);
-        int modulo_id = *(int*) list_get(handshake, 0);
+        int cod_op = recibir_operacion(conexion_cliente);
 
-        switch (modulo_id) {
-            case MODULO_QUERY_CONTROL:
-                atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
+        if (cod_op == -1) {
+            break;
+        }
+
+        switch (cod_op)
+        {
+            case PAQUETE:
+                t_list* handshake = recibir_paquete(conexion_cliente);
+                if (handshake == NULL) {
+                    log_error(logger, "## Error recibiendo handshake: conexion cerrada o paquete corrupto");
+                    close(conexion_cliente);
+                    break;
+                }
+
+                t_modulo modulo_id = *(t_modulo*) list_get(handshake, 0);
+
+                switch (modulo_id) {
+                    case MODULO_QUERY_CONTROL:
+                        atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
+                        break;
+
+                    case MODULO_WORKER:
+                        atender_worker(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
+                        break;
+
+                    default:
+                        log_warning(logger, "## Se conectó un módulo desconocido (id=%d)", modulo_id);
+                        close(conexion_cliente);
+                        break;
+                }
+
+                list_destroy_and_destroy_elements(handshake, free);
                 break;
-
-            case MODULO_WORKER:
-                atender_worker(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
-                break;
-
+            
             default:
-                log_warning(logger, "## Se conectó un módulo desconocido (id=%d)", modulo_id);
+                log_warning(logger, "Operacion desconocida: %d", cod_op);
                 close(conexion_cliente);
                 break;
         }
-
-        list_destroy_and_destroy_elements(handshake, free);
     }
 
     list_destroy_and_destroy_elements(lista_clientes, liberar_cliente);
@@ -95,6 +117,12 @@ void atender_cliente(int conexion_cliente, t_log* logger, t_list* lista_workers,
 
 void atender_query_control(int conexion_query_control, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries)
 {
+    if (lista == NULL || list_size(lista) < 3) {
+        log_error(logger, "## Paquete Query Control inválido: elementos insuficientes. Los elementos recibidos son %d",
+                            list_size(lista));
+        return;
+    }
+    
     char* archivo_query = list_get(lista, 1);
     int* prioridad = (int*) list_get(lista, 2);
 
@@ -109,6 +137,8 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     cliente->modulo = MODULO_QUERY_CONTROL;
     cliente->info = query_recibida;
 
+    list_add(lista_clientes, cliente);
+
     queue_push(cola_ready_queries, query_recibida);
 
     list_add(lista_queries, query_recibida);
@@ -120,7 +150,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         query_recibida->id,
         list_size(lista_workers));
 
-    char buffer[1];
+    /*char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
 
     if (status == 0) {
@@ -132,7 +162,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     } else if (status == -1) {
         log_error(logger, "## Ocurrio un error desconocido, llego un mensaje de error de Query Control");
         liberar_conexion(conexion_query_control);
-    }
+    }*/
 
 }
 
@@ -151,7 +181,12 @@ int asignar_id_query(t_list* lista_queries)
 
 void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries)
 {
-    char* id_worker = list_get(lista, 1);
+    if (lista == NULL || list_size(lista) < 2) {
+        log_error(logger, "## Handshake Worker inválido");
+        return;
+    }
+    
+    int* id_worker = (int*) list_get(lista, 1);
 
     int* id_worker_copy = malloc(sizeof(int));
     *id_worker_copy = *id_worker;
@@ -166,6 +201,8 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
     cliente->conexion = conexion_worker;
     cliente->modulo = MODULO_WORKER;
     cliente->info = worker;
+
+    list_add(lista_clientes, cliente);
 
     log_info(logger, "## Se conecta el Worker %d - Cantidad total de Workers: %d",
                 *id_worker_copy, list_size(lista_workers));
@@ -213,13 +250,12 @@ void liberar_cliente(void* elemento)
 {
     t_cliente* cliente = (t_cliente*) elemento;
     liberar_conexion(cliente->conexion);
-    free(cliente->info);
     free(cliente);
 }
 
 void liberar_listas(t_list* lista_queries, t_queue* cola_ready_queries, t_list* lista_workers)
 {
     list_destroy_and_destroy_elements(lista_queries, liberar_query);
-    queue_destroy_and_destroy_elements(cola_ready_queries, liberar_query);
+    queue_destroy(cola_ready_queries);
     list_destroy_and_destroy_elements(lista_workers, liberar_worker);
 }

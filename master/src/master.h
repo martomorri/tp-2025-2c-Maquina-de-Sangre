@@ -3,18 +3,19 @@
 
 #include "../../utils/src/utils/utils.h"
 
-typedef struct {
-    int id;
-    char* archivo_query;
-    int prioridad;
-    int estado;
-} t_query;
-
 typedef enum {
     READY,
     EXEC,
     EXIT
-} estado_query;
+} t_estado_query;
+
+typedef struct {
+    int id;
+    char* archivo_query;
+    int prioridad;
+    t_estado_query estado;
+} t_query;
+
 
 void atender_cliente(int, t_log*, t_list*, t_queue*, t_list*);
 void atender_query_control(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*);

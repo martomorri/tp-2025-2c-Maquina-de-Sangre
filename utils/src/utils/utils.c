@@ -10,6 +10,10 @@ t_log* iniciar_logger(t_log_level log_level, char* modulo)
 
 	t_log* nuevo_logger = log_create(path_logger, nombre_logger, true, log_level);
 
+	free(replace);
+	free(path_logger);
+	free(nombre_logger);
+	
 	return nuevo_logger;
 }
 
