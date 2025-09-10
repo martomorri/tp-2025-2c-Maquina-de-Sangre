@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
 
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
-    t_query query_enviar = query(archivo_query, prioridad);
+    t_query_procesar query_enviar = query(archivo_query, prioridad);
 
     handshake_master(conexion, MODULO_QUERY_CONTROL, query_enviar);
 
@@ -63,7 +63,7 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-void handshake_master(int conexion, t_modulo modulo, t_query query_enviar)
+void handshake_master(int conexion, t_modulo modulo, t_query_procesar query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
 

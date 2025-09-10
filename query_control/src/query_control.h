@@ -6,9 +6,9 @@
 typedef struct {
     char* archivo_query;
     int prioridad;
-} t_query;
+} t_query_procesar;
 
-void handshake_master(int, t_modulo, t_query);
+void handshake_master(int, t_modulo, t_query_procesar);
 t_query query(char*, int);
 void esperar_respuesta_master(int, t_log*);
 

@@ -1,6 +1,6 @@
 #include "storage.h"
 
-#define NUM_ARGS 2
+#define NUM_ARGS 1
 
 int main(int argc, char* argv[]) {
     
@@ -62,7 +62,8 @@ int main(int argc, char* argv[]) {
 
     atender_workers(conexion_cliente, block_size, logger, lista_workers);
 
-    list_destroy_and_destroy_elements(lista_workers, liberar_worker);
+    list_destroy_and_destroy_elements(lista_workers, liberar_cliente);
+    config_destroy(superblock_config);
     terminar_programa(conexion_storage, logger, config);
 
     return 0;
@@ -80,8 +81,10 @@ void inicializar_fs(int fresh_start, char* punto_montaje, t_log* logger)
     }
 }
 
-void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list* lista_workers)
+void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list* lista_clientes)
 {
+    int cod_op = recibir_operacion(conexion_cliente);
+    
     int id_worker = recibir_int(conexion_cliente);
 
     t_worker* worker = malloc(sizeof(t_worker));
@@ -93,9 +96,9 @@ void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list
     cliente->modulo = MODULO_WORKER;
     cliente->info = worker;
 
-    list_add(lista_workers, cliente);
+    list_add(lista_clientes, cliente);
 
-    log_info(logger, "## Se conecta el Worker %d - Cantidad de Workers: %d", id_worker, list_size(lista_workers));
+    log_info(logger, "## Se conecta el Worker %d - Cantidad de Workers: %d", id_worker, list_size(lista_clientes));
 
     enviar_int(block_size, conexion_cliente);
 
@@ -103,14 +106,14 @@ void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list
     int status = recv(conexion_cliente, buffer, sizeof(buffer), 0);
 
     if (status == 0) {
-        list_remove_element(lista_workers, worker);
+        list_remove_element(lista_clientes, cliente);
         log_info(logger, "## Se desconecta el Worker %d - Cantidad de Workers: %d",
-                        id_worker, list_size(lista_workers));
+                        id_worker, list_size(lista_clientes));
 
-        liberar_conexion(conexion_cliente);
+        liberar_cliente(cliente);
     } else if (status == -1) {
         // Error de conexión
         log_error(logger, "## Ocurrio un error desconocido; llego un mensaje de error del Worker");
-        liberar_conexion(conexion_cliente);
+        liberar_cliente(cliente);
     }
 }

@@ -86,7 +86,9 @@ void enviar_mensaje(char* mensaje, int socket_cliente)
 
 void enviar_int(int valor, int socket_cliente)
 {
-    send(socket_cliente, &valor, sizeof(int), 0);
+    char* mensaje = string_from_format("%d", valor);
+	enviar_mensaje(mensaje, socket_cliente);
+	free(mensaje);
 }
 
 void crear_buffer(t_paquete* paquete)
@@ -231,11 +233,10 @@ char* recibir_mensaje(int socket_cliente)
 
 int recibir_int(int socket_cliente)
 {
-    int valor;
-    if (recv(socket_cliente, &valor, sizeof(int), MSG_WAITALL) <= 0) {
-        return -1; // error o desconexión
-    }
-    return valor;
+    char* mensaje = recibir_mensaje(socket_cliente);
+	int valor = atoi(mensaje);
+	free(mensaje);
+	return valor;
 }
 
 t_list* recibir_paquete(int socket_cliente)
@@ -260,10 +261,26 @@ t_list* recibir_paquete(int socket_cliente)
 	return valores;
 }
 
+void liberar_query(void* elemento)
+{
+    t_query* query = (t_query*) elemento;
+    free(query->archivo_query);
+    free(query);
+}
+
 void liberar_worker(void* elemento)
 {
     t_worker* worker = (t_worker*) elemento;
 	free(worker);
+}
+
+void liberar_cliente(void* elemento)
+{
+    t_cliente* cliente = (t_cliente*) elemento;
+    liberar_conexion(cliente->conexion);
+	if(cliente->modulo == MODULO_QUERY_CONTROL) liberar_query(cliente->info);
+	else if(cliente->modulo == MODULO_WORKER) liberar_worker(cliente->info);
+    free(cliente);
 }
 
 void terminar_programa(int conexion, t_log* logger, t_config* config)

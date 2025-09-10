@@ -27,6 +27,19 @@ typedef enum {
     MODULO_WORKER
 } t_modulo;
 
+typedef enum {
+    READY,
+    EXEC,
+    EXIT
+} t_estado_query;
+
+typedef struct {
+    int id;
+    char* archivo_query;
+    int prioridad;
+    t_estado_query estado;
+} t_query;
+
 typedef struct {
     int id_worker;
     int id_query;
@@ -69,7 +82,9 @@ char* recibir_mensaje(int);
 int recibir_int(int);
 int recibir_operacion(int);
 
+void liberar_query(void*);
 void liberar_worker(void*);
+void liberar_cliente(void*);
 void terminar_programa(int, t_log*, t_config*);
 
 #endif /* UTILS_H_ */

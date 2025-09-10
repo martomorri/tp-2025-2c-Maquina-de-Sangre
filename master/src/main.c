@@ -150,7 +150,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         query_recibida->id,
         list_size(lista_workers));
 
-    /*char buffer[1];
+    char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
 
     if (status == 0) {
@@ -162,7 +162,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     } else if (status == -1) {
         log_error(logger, "## Ocurrio un error desconocido, llego un mensaje de error de Query Control");
         liberar_conexion(conexion_query_control);
-    }*/
+    }
 
 }
 
@@ -188,11 +188,8 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
     
     int* id_worker = (int*) list_get(lista, 1);
 
-    int* id_worker_copy = malloc(sizeof(int));
-    *id_worker_copy = *id_worker;
-
     t_worker* worker = malloc(sizeof(t_worker));
-    worker->id_worker = *id_worker_copy;
+    worker->id_worker = *id_worker;
     worker->id_query = -1;
     
     list_add(lista_workers, worker);
@@ -205,17 +202,45 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
     list_add(lista_clientes, cliente);
 
     log_info(logger, "## Se conecta el Worker %d - Cantidad total de Workers: %d",
-                *id_worker_copy, list_size(lista_workers));
+                *id_worker, list_size(lista_workers));
     
-    t_query* query = queue_pop(cola_ready_queries);
+    t_query* query;
+
+    if(!queue_is_empty(cola_ready_queries)) query = queue_pop(cola_ready_queries);
+    else {
+        log_warning(logger, "## Aun no hay queries para procesar");
+        log_debug(logger, "## Vamos a utilizar una query default para probar funcionamiento");
+        query = malloc(sizeof(t_query));
+        query->id = 0;
+        query->archivo_query = strdup("file.query");
+        query->prioridad = 7;
+        query->estado = READY;
+    }    
 
     if (query != NULL) {
         worker->id_query = query->id;
         query->estado = EXEC;
 
         respuesta_handshake_worker(conexion_worker, *query);
-        log_info(logger, "## Se envía la Query %d al Worker %d", query->id, *id_worker_copy);
+        log_info(logger, "## Se envía la Query %d al Worker %d", query->id, *id_worker);
     }
+
+    char buffer[1];
+    int status = recv(conexion_worker, buffer, sizeof(buffer), 0);
+
+    if (status == 0) {
+        list_remove_element(lista_workers, worker);
+        log_info(logger, "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d",
+                        worker->id_worker, worker->id_query, list_size(lista_workers));
+
+        liberar_conexion(conexion_worker);
+        query->estado = EXIT;
+    } else if (status == -1) {
+        log_error(logger, "## Ocurrio un error desconocido, llego un mensaje de error de Worker");
+        liberar_conexion(conexion_worker);
+    }
+
+    liberar_query(query);
 }
 
 void respuesta_handshake_worker(int conexion, t_query query_enviar)
@@ -239,23 +264,9 @@ t_query query(int id_query, char* archivo_query, int prioridad) {
     return query;
 }
 
-void liberar_query(void* elemento)
-{
-    t_query* query = (t_query*) elemento;
-    free(query->archivo_query);
-    free(query);
-}
-
-void liberar_cliente(void* elemento)
-{
-    t_cliente* cliente = (t_cliente*) elemento;
-    liberar_conexion(cliente->conexion);
-    free(cliente);
-}
-
 void liberar_listas(t_list* lista_queries, t_queue* cola_ready_queries, t_list* lista_workers)
 {
-    list_destroy_and_destroy_elements(lista_queries, liberar_query);
+    list_destroy(lista_queries);
     queue_destroy(cola_ready_queries);
-    list_destroy_and_destroy_elements(lista_workers, liberar_worker);
+    list_destroy(lista_workers);
 }

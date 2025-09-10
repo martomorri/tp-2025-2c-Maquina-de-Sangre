@@ -87,6 +87,8 @@ void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logge
 
     eliminar_paquete(paquete);
 
+    int cod_op = recibir_operacion(conexion);
+
     t_list* lista = recibir_paquete(conexion);
     int* query_id = list_get(lista, 0);
     char* path_query = list_get(lista, 1);
@@ -99,6 +101,8 @@ void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logge
 void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
 {
     enviar_int(id_worker, conexion_storage);
+
+    int cod_op = recibir_operacion(conexion_storage);
 
     int block_size = recibir_int(conexion_storage);
 
