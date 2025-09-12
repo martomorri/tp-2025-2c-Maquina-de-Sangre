@@ -78,6 +78,7 @@ int main(int argc, char* argv[]) {
         parametros_conexion->cola_ready_queries = cola_ready_queries;
         parametros_conexion->lista_queries = lista_queries;
         parametros_conexion->lista_clientes = lista_clientes;
+        parametros_conexion->algoritmo_planificacion = algoritmo_planificacion;
 
         pthread_create(&thread,
                     NULL,
@@ -111,6 +112,7 @@ void atender_cliente(void* parametros)
     t_queue* cola_ready_queries = parametros_conexion->cola_ready_queries;
     t_list* lista_queries = parametros_conexion->lista_queries;
     t_list* lista_clientes = parametros_conexion->lista_clientes;
+    char* algoritmo_planificacion = parametros_conexion->algoritmo_planificacion;
 
     while (1) {
         int cod_op = recibir_operacion(conexion_cliente);
@@ -134,11 +136,11 @@ void atender_cliente(void* parametros)
 
                 switch (modulo_id) {
                     case MODULO_QUERY_CONTROL:
-                        atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
+                        atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion;
                         break;
 
                     case MODULO_WORKER:
-                        atender_worker(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries);
+                        atender_worker(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion);
                         break;
 
                     default:
@@ -158,7 +160,7 @@ void atender_cliente(void* parametros)
     }
 }
 
-void atender_query_control(int conexion_query_control, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries)
+void atender_query_control(int conexion_query_control, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion)
 {
     if (lista == NULL || list_size(lista) < 3) {
         log_error(logger, "## Paquete Query Control inválido: elementos insuficientes. Los elementos recibidos son %d",
@@ -187,6 +189,11 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
 
     pthread_mutex_lock(&mutex_ready_queue);
     queue_push(cola_ready_queries, query_recibida);
+    if(string_equals_ignore_case(algoritmo_planificacion, "PRIORIDADES"))
+    {
+        // Ordenar cola? (No se puede ordenar una cola asi que por ahi tenemos que usar una lista?)
+        // Verificar si alguna que esta en EXEC es de menor prioridad que la que entro
+    }
     pthread_mutex_unlock(&mutex_ready_queue);
 
     sem_post(&sem_ready_queries);
@@ -239,7 +246,7 @@ int asignar_id_query(t_list* lista_queries)
     return id_query;
 }
 
-void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries)
+void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* cola_ready_queries, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion)
 {
     if (lista == NULL || list_size(lista) < 2) {
         log_error(logger, "## Handshake Worker inválido");

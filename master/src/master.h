@@ -16,12 +16,13 @@ typedef struct {
     t_queue* cola_ready_queries;
     t_list* lista_queries;
     t_list* lista_clientes;
+    char* algoritmo_planificacion;
 } t_conexion;
 
 void atender_cliente(void*);
-void atender_query_control(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*);
+void atender_query_control(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
 int asignar_id_query(t_list*);
-void atender_worker(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*);
+void atender_worker(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
 void respuesta_handshake_worker(int, t_query);
 t_query query(int, char*, int);
 void liberar_listas(t_list*, t_queue*, t_list*);
