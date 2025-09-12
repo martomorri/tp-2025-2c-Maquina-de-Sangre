@@ -15,6 +15,7 @@
 #include<commons/collections/queue.h>
 #include<assert.h>
 #include <pthread.h>
+#include <semaphore.h>
 
 typedef enum
 {

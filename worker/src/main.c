@@ -21,6 +21,9 @@ int main(int argc, char* argv[]) {
     char* algoritmo_reemplazo;
     char* path_queries;
     t_log_level log_level;
+    char* path_query;
+    char* full_path_query;
+    int program_counter;
 
     t_log* logger;
 	t_config* config;
@@ -58,7 +61,10 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Worker %d se conecto con Master", id_worker);
 
-    handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
+    path_query = handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
+
+    full_path_query = combinar_path_query(path_queries, path_query);
+    t_list* query_parseada = parsear_query(full_path_query);
 
     // esperar_respuesta_master(conexion_master, logger);
 
@@ -74,7 +80,7 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
+char* handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
 {
 	t_paquete* paquete = crear_paquete();
 
@@ -92,10 +98,11 @@ void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logge
     t_list* lista = recibir_paquete(conexion);
     int* query_id = list_get(lista, 0);
     char* path_query = list_get(lista, 1);
-    
     log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
 
-    list_destroy_and_destroy_elements(lista, free);
+    //list_destroy_and_destroy_elements(lista, free);
+    // hay que borrar la lista y el id
+    return path_query;
 }
 
 void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
@@ -149,3 +156,33 @@ void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
         }
     }
 }*/
+
+
+char* combinar_path_query (char* path_queries, char* path_query){
+    strcat(path_queries, path_query);
+    free(path_query);
+}
+
+t_list* parsear_query(char* full_path_query){
+    FILE* query = fopen(full_path_query, "r");
+    if (!query) {
+        perror("Error abriendo archivo de query");
+        return NULL;
+    }
+
+    t_list* query_parseada = list_create();
+    char* linea = NULL;
+    size_t len = 0;
+    ssize_t read;
+
+    while ((read = getline(&linea, &len, file)) != -1) {
+        linea[strcspn(linea, "\n")] = 0; // saca el salto de linea
+        char* instruccion = malloc(strlen(linea) + 1);
+        strcpy(instruccion, linea);
+
+        list_add(query_parseada, instruccion);
+    }
+    free(linea);
+    fclose(file);
+    return query_parseada;
+}
