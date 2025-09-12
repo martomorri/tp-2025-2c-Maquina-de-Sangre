@@ -76,8 +76,8 @@ void handshake_master(int conexion, t_modulo modulo, t_query_procesar query_envi
     eliminar_paquete(paquete);
 }
 
-t_query query(char* archivo_query, int prioridad) {
-    t_query query;
+t_query_procesar query(char* archivo_query, int prioridad) {
+    t_query_procesar query;
     query.archivo_query = archivo_query;
     query.prioridad = prioridad;
     return query;
