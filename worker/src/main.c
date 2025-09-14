@@ -161,6 +161,7 @@ void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
 char* combinar_path_query (char* path_queries, char* path_query){
     strcat(path_queries, path_query);
     free(path_query);
+    return path_queries;
 }
 
 t_list* parsear_query(char* full_path_query){
@@ -185,4 +186,52 @@ t_list* parsear_query(char* full_path_query){
     free(linea);
     fclose(file);
     return query_parseada;
+}
+
+void ejecutar_instruccion(char* instruccion_completa, int conexion_storage) {
+    char* instruccion;
+    char* parametros;
+    strcpy(instruccion, instruccion_completa);
+
+
+    char* espacio = strchr(instruccion_completa, ' ');
+
+    if (espacio != NULL) {
+        *espacio = '\0';
+        parametros = espacio + 1;
+    }
+
+    switch (*instruccion) {
+        case "CREATE": {
+            instruccion_create(parametros, conexion_storage);
+            break;
+        }
+    }
+}
+
+void instruccion_create(char* parametros, int conexion_storage){
+    char* parametro = strtok(parametros," ");
+    agregar_a_paquete(paquete, "create", sizeof("create"));
+    t_paquete* paquete = crear_paquete();
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    int tamanio = 0;
+    while(parametro!=NULL){
+        parametro = strtok(NULL," ");
+        dos_puntos = strchr(parametro, ':');
+
+        if (dos_puntos != NULL) {
+            dos_puntos = '\0';
+            strcpy(nombre_file, parametro);
+            tag = dos_puntos + 1;
+            agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
+            agregar_a_paquete(paquete, tag, sizeof(nombre_file));
+        }
+
+        agregar_a_paquete(paquete, parametro, sizeof(parametro));
+    }
+    agregar_a_paquete(paquete, tamanio, sizeof(tamanio));
+    free(dos_puntos);
+    enviar_paquete(paquete, conexion_storage);
 }

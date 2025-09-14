@@ -8,5 +8,7 @@ void handshake_storage(int, int, t_log*);
 //void esperar_respuesta_master(int, t_log*);
 char* combinar_path_query (char*, char*);
 t_list* parsear_query(char* full_path_query)
+void ejecutar_instruccion(char*, int);
+void instruccion_create(char*, int);
 
 #endif /* WORKER_H_ */
