@@ -136,7 +136,7 @@ void atender_cliente(void* parametros)
 
                 switch (modulo_id) {
                     case MODULO_QUERY_CONTROL:
-                        atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion;
+                        atender_query_control(conexion_cliente, handshake, logger, cola_ready_queries, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion);
                         break;
 
                     case MODULO_WORKER:
