@@ -4,11 +4,13 @@
 #include "../../utils/src/utils/utils.h"
 
 char* handshake_master(int, t_modulo, int, t_log*);
-void handshake_storage(int, int, t_log*);
+int handshake_storage(int, int, t_log*);
 //void esperar_respuesta_master(int, t_log*);
 char* combinar_path_query (char*, char*);
 t_list* parsear_query(char* full_path_query)
 void ejecutar_instruccion(char*, int);
 void instruccion_create(char*, int);
+void instruccion_truncate(char*, int, int);
+void instruccion_delete(char*, int);
 
 #endif /* WORKER_H_ */

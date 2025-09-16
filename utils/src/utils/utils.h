@@ -34,6 +34,16 @@ typedef enum {
     EXIT
 } t_estado_query;
 
+typedef enum {
+    CREAR_ARCHIVO,
+    TRUNCAR_ARCHIVO,
+    ELIMINAR_ARCHIVO,
+    CREAR_TAG,
+    COMMIT_TAG,
+    ESCRIBIR_BLOQUE,
+    LEER_BLOQUE
+} t_operacion;
+
 typedef struct {
     int id;
     char* archivo_query;

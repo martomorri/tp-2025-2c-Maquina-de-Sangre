@@ -72,7 +72,7 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Worker %d se conecto con Storage", id_worker);
 
-    handshake_storage(conexion_storage, id_worker, logger);
+    int block_size_storage = handshake_storage(conexion_storage, id_worker, logger);
 
     liberar_conexion(conexion_master);
     terminar_programa(conexion_storage, logger, config);
@@ -105,7 +105,7 @@ char* handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logg
     return path_query;
 }
 
-void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
+int handshake_storage(int conexion_storage, int id_worker, t_log* logger)
 {
     enviar_int(id_worker, conexion_storage);
 
@@ -114,6 +114,8 @@ void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
     int block_size = recibir_int(conexion_storage);
 
     log_debug(logger, "## El tamaño de bloque recibido desde Storage es de %d bytes", block_size);
+
+    return block_size;
 }
 
 /*void esperar_respuesta_master(int conexion_master, t_log* logger)
@@ -188,7 +190,7 @@ t_list* parsear_query(char* full_path_query){
     return query_parseada;
 }
 
-void ejecutar_instruccion(char* instruccion_completa, int conexion_storage) {
+void ejecutar_instruccion(char* instruccion_completa, int conexion_storage, int block_size_storage) {
     char* instruccion;
     char* parametros;
     strcpy(instruccion, instruccion_completa);
@@ -210,28 +212,77 @@ void ejecutar_instruccion(char* instruccion_completa, int conexion_storage) {
 }
 
 void instruccion_create(char* parametros, int conexion_storage){
+    t_operacion operacion = CREAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
-    agregar_a_paquete(paquete, "create", sizeof("create"));
     t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, operacion, sizeof(operacion));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
     int tamanio = 0;
-    while(parametro!=NULL){
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    strcpy(nombre_file, parametro);
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
+    agregar_a_paquete(paquete, tag, sizeof(nombre_file));
+    agregar_a_paquete(paquete, tamanio, sizeof(tamanio));
+    free(dos_puntos);
+    enviar_paquete(paquete, conexion_storage);
+}
+
+void instruccion_truncate(char* parametros, int conexion_storage, int block_size_storage){
+    t_operacion operacion = TRUNCAR_ARCHIVO; 
+    int contador_parametros = 0;
+    char* parametro = strtok(parametros," ");
+    contador_parametros++;
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, operacion, sizeof(operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    while(parametro!=NULL && contador_parametros < 3){
         parametro = strtok(NULL," ");
+        contador_parametros++;
         dos_puntos = strchr(parametro, ':');
 
         if (dos_puntos != NULL) {
-            dos_puntos = '\0';
+            *dos_puntos = '\0';
             strcpy(nombre_file, parametro);
             tag = dos_puntos + 1;
             agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
             agregar_a_paquete(paquete, tag, sizeof(nombre_file));
+            
         }
-
-        agregar_a_paquete(paquete, parametro, sizeof(parametro));
+        else {
+            if(contador_parametros == 2 && atoi(*parametro) % block_size_storage == 0){
+                agregar_a_paquete(paquete, atoi(*parametro), sizeof(atoi(*parametro)));
+            } else if(contador_parametros != 2){
+                agregar_a_paquete(paquete, parametro, sizeof(parametro));
+            }
+        }
     }
-    agregar_a_paquete(paquete, tamanio, sizeof(tamanio));
+    free(dos_puntos);
+    enviar_paquete(paquete, conexion_storage);
+
+}
+
+void instruccion_delete(char* parametros, int conexion_storage) {
+    t_operacion operacion = ELIMINAR_ARCHIVO; 
+    char* parametro = strtok(parametros," ");
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, operacion, sizeof(operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    strcpy(nombre_file, parametro);
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
+    agregar_a_paquete(paquete, tag, sizeof(nombre_file));
     free(dos_puntos);
     enviar_paquete(paquete, conexion_storage);
 }
