@@ -23,7 +23,6 @@ int main(int argc, char* argv[]) {
     t_log_level log_level;
     char* path_query;
     char* full_path_query;
-    int program_counter;
 
     t_log* logger;
 	t_config* config;
@@ -190,7 +189,16 @@ t_list* parsear_query(char* full_path_query){
     return query_parseada;
 }
 
-void ejecutar_instruccion(char* instruccion_completa, int conexion_storage, int block_size_storage) {
+ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage){
+    int program_counter = 0;
+    int instrucciones = sizeof(query_parseada) / sizeof(query_parseada[0]);
+    while(program_counter < instrucciones){
+        program_counter++;
+        ejecutar_instruccion(query_parseada[program_counter], conexion_storage, conexion_master, block_size_storage);
+    }
+}
+
+void ejecutar_instruccion(char* instruccion_completa, int conexion_storage, int conexion_master, int block_size_storage) {
     char* instruccion;
     char* parametros;
     strcpy(instruccion, instruccion_completa);
@@ -208,14 +216,58 @@ void ejecutar_instruccion(char* instruccion_completa, int conexion_storage, int 
             instruccion_create(parametros, conexion_storage);
             break;
         }
+
+        case "TRUNCATE": {
+            instruccion_truncate(parametros, conexion_storage, block_size_storage);
+            break;
+        }
+
+        case "WRITE": {
+            break;
+        }
+
+        case "READ": {
+            break;
+        }
+        
+
+        case "TAG": {
+            instruccion_tag(parametros, conexion_storage);
+            break;
+        }
+
+        case "COMMIT": {
+            instruccion_commit(parametros, conexion_storage);
+            break;
+        }
+
+        case "FLUSH": {
+            break;
+        }
+
+        case "DELETE": {
+            instruccion_delete(parametros, conexion_storage);
+            break;
+        }
+
+        case "END": {
+            t_paquete* paquete = crear_paquete();
+            t_operacion operacion = FIN_QUERY;
+            agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
+            enviar_paquete(paquete, conexion_master);
+            break;
+        }
     }
 }
+
+// ver que onda con los estados de una query. pueden estar mal???
+// en caso de que si, pasar el estado de ejecucion de la query
 
 void instruccion_create(char* parametros, int conexion_storage){
     t_operacion operacion = CREAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(operacion));
+    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
@@ -225,10 +277,9 @@ void instruccion_create(char* parametros, int conexion_storage){
     *dos_puntos = '\0';
     strcpy(nombre_file, parametro);
     tag = dos_puntos + 1;
-    agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
-    agregar_a_paquete(paquete, tag, sizeof(nombre_file));
-    agregar_a_paquete(paquete, tamanio, sizeof(tamanio));
-    free(dos_puntos);
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(tag)+1);
+    agregar_a_paquete(paquete, tamanio, sizeof(int));
     enviar_paquete(paquete, conexion_storage);
 }
 
@@ -238,7 +289,7 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
     char* parametro = strtok(parametros," ");
     contador_parametros++;
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(operacion));
+    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
@@ -251,19 +302,18 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
             *dos_puntos = '\0';
             strcpy(nombre_file, parametro);
             tag = dos_puntos + 1;
-            agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
-            agregar_a_paquete(paquete, tag, sizeof(nombre_file));
+            agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+            agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
             
         }
         else {
             if(contador_parametros == 2 && atoi(*parametro) % block_size_storage == 0){
-                agregar_a_paquete(paquete, atoi(*parametro), sizeof(atoi(*parametro)));
+                agregar_a_paquete(paquete, atoi(*parametro), sizeof(int));
             } else if(contador_parametros != 2){
-                agregar_a_paquete(paquete, parametro, sizeof(parametro));
+                agregar_a_paquete(paquete, parametro, strlen(parametro)+1);
             }
         }
     }
-    free(dos_puntos);
     enviar_paquete(paquete, conexion_storage);
 
 }
@@ -272,7 +322,7 @@ void instruccion_delete(char* parametros, int conexion_storage) {
     t_operacion operacion = ELIMINAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(operacion));
+    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
@@ -281,8 +331,49 @@ void instruccion_delete(char* parametros, int conexion_storage) {
     *dos_puntos = '\0';
     strcpy(nombre_file, parametro);
     tag = dos_puntos + 1;
-    agregar_a_paquete(paquete, nombre_file, sizeof(nombre_file));
-    agregar_a_paquete(paquete, tag, sizeof(nombre_file));
-    free(dos_puntos);
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    enviar_paquete(paquete, conexion_storage);
+}
+
+void instruccion_tag(char* parametros, int conexion_storage) {
+    t_operacion operacion = CREAR_TAG;
+    int contador_parametros = 0;
+    char* parametro = strtok(parametros," ");
+    contador_parametros++;
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    
+    while(parametro!=NULL && contador_parametros < 3){
+        parametro = strtok(NULL," ");
+        contador_parametros++;
+        dos_puntos = strchr(parametro, ':');
+        *dos_puntos = '\0';
+        strcpy(nombre_file, parametro);
+        tag = dos_puntos + 1;
+        agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+        agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    }
+    enviar_paquete(paquete, conexion_storage);
+}
+
+void instruccion_commit(char* parametros, int conexion_storage) {
+    t_operacion operacion = COMMIT_TAG; 
+    char* parametro = strtok(parametros," ");
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    strcpy(nombre_file, parametro);
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
     enviar_paquete(paquete, conexion_storage);
 }
