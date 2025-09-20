@@ -1,4 +1,5 @@
 #include "worker.h"
+#include "memoria_interna.c"
 
 #define NUM_ARGS 2
 
