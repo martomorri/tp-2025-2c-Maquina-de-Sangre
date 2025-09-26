@@ -41,7 +41,8 @@ typedef enum {
     CREAR_TAG,
     COMMIT_TAG,
     ESCRIBIR_BLOQUE,
-    LEER_BLOQUE
+    LEER_BLOQUE,
+    FIN_QUERY  
 } t_operacion;
 
 typedef struct {

@@ -2,6 +2,8 @@
 
 #define NUM_ARGS 1
 
+pthread_mutex_t mutex_clientes;
+
 int main(int argc, char* argv[]) {
     
     if (argc-1 != NUM_ARGS) {
@@ -50,79 +52,186 @@ int main(int argc, char* argv[]) {
 		abort();
 	}
 
-    inicializar_fs(fresh_start, punto_montaje, logger);
+    t_bitarray* bitmap;
+    void* bitmap_ptr;
+
+    inicializar_fs(fresh_start, punto_montaje, fs_size, block_size, bitmap, bitmap_ptr, logger);
 
     int conexion_storage = iniciar_servidor(puerto_escucha, logger);
 
     log_debug(logger, "## Storage listo para recibir mensajes");
 
-    int conexion_cliente = esperar_cliente(conexion_storage);
-
     t_list* lista_workers = list_create();
+    pthread_mutex_init(&mutex_clientes, NULL);
 
-    atender_workers(conexion_cliente, block_size, logger, lista_workers);
+    while (1) {
+        pthread_t thread;
+        int conexion_cliente = esperar_cliente(conexion_storage);
 
+        t_conexion* parametros = malloc(sizeof(t_conexion));
+        parametros->conexion = conexion_cliente;
+        parametros->logger = logger;
+        parametros->lista_clientes = lista_workers;
+        parametros->block_size = block_size;
+
+        pthread_create(&thread, NULL, (void*) atender_worker, parametros);
+        pthread_detach(thread);
+    }
+
+    // limpieza (en realidad nunca se llega acá porque while(1))
+    pthread_mutex_lock(&mutex_clientes);
     list_destroy_and_destroy_elements(lista_workers, liberar_cliente);
-    config_destroy(superblock_config);
-    terminar_programa(conexion_storage, logger, config);
+    pthread_mutex_unlock(&mutex_clientes);
 
+    pthread_mutex_destroy(&mutex_clientes);
+    config_destroy(superblock_config);
+    liberar_bitmap(bitmap, bitmap_ptr);
+    terminar_programa(conexion_storage, logger, config);
     return 0;
 }
-void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block_size, t_log* logger)
+
+void atender_worker(void* arg)
+{
+    t_conexion* parametros = (t_conexion*) arg;
+    int conexion_cliente = parametros->conexion;
+    t_log* logger = parametros->logger;
+    t_list* lista_clientes = parametros->lista_clientes;
+    int block_size = parametros->block_size;
+
+    int id_worker = recibir_int(conexion_cliente);
+
+    t_worker* worker = malloc(sizeof(t_worker));
+    worker->id_worker = id_worker;
+    worker->id_query = -1;
+
+    t_cliente* cliente = malloc(sizeof(t_cliente));
+    cliente->conexion = conexion_cliente;
+    cliente->modulo = MODULO_WORKER;
+    cliente->info = worker;
+
+    pthread_mutex_lock(&mutex_clientes);
+    list_add(lista_clientes, cliente);
+    pthread_mutex_unlock(&mutex_clientes);
+
+    log_info(logger, "## Se conecta el Worker %d - Cantidad de Workers: %d",
+             id_worker, list_size(lista_clientes));
+
+    enviar_int(block_size, conexion_cliente);
+
+    while (1) {
+        int cod_op = recibir_operacion(conexion_cliente);
+        if (cod_op == -1) {
+            pthread_mutex_lock(&mutex_clientes);
+            list_remove_element(lista_clientes, cliente);
+            pthread_mutex_unlock(&mutex_clientes);
+
+            log_info(logger, "## Se desconecta el Worker %d - Cantidad de Workers: %d",
+                     id_worker, list_size(lista_clientes));
+
+            liberar_cliente(cliente);
+            break;
+        }
+
+        switch ((t_operacion) cod_op) {
+            case CREAR_ARCHIVO:
+                log_debug(logger, "Worker %d solicita CREAR_ARCHIVO", id_worker);
+                // TODO: lógica crear archivo
+                break;
+
+            case TRUNCAR_ARCHIVO:
+                log_debug(logger, "Worker %d solicita TRUNCAR_ARCHIVO", id_worker);
+                // TODO
+                break;
+
+            case ELIMINAR_ARCHIVO:
+                log_debug(logger, "Worker %d solicita ELIMINAR_ARCHIVO", id_worker);
+                // TODO
+                break;
+
+            case CREAR_TAG:
+                log_debug(logger, "Worker %d solicita CREAR_TAG", id_worker);
+                // TODO
+                break;
+
+            case COMMIT_TAG:
+                log_debug(logger, "Worker %d solicita COMMIT_TAG", id_worker);
+                // TODO
+                break;
+
+            case ESCRIBIR_BLOQUE:
+                log_debug(logger, "Worker %d solicita ESCRIBIR_BLOQUE", id_worker);
+                // TODO
+                break;
+
+            case LEER_BLOQUE:
+                log_debug(logger, "Worker %d solicita LEER_BLOQUE", id_worker);
+                // TODO
+                break;
+
+            case FIN_QUERY:
+                log_debug(logger, "Worker %d solicita FIN_QUERY", id_worker);
+                // TODO
+                break;
+
+            default:
+                log_warning(logger, "Worker %d envió operación desconocida (%d)", id_worker, cod_op);
+                break;
+        }
+    }
+
+    free(parametros);
+}
+
+void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block_size, t_bitarray* bitmap, void* bitmap_ptr, t_log* logger)
 {
     char path[512];
+    int n_bloques = fs_size / block_size;
+    size_t bitmap_bytes = (n_bloques + 7) / 8;
+
     if (fresh_start) {
-        log_info(logger, "Inicializando File System desde cero en %s", punto_montaje);
+        log_debug(logger, "Inicializando File System desde cero en %s", punto_montaje);
 
         sprintf(path, "%s/physical_blocks", punto_montaje);
-        limpiar_directorio(path);
         mkdir(path, 0777);
 
         sprintf(path, "%s/files", punto_montaje);
         mkdir(path, 0777);
 
-        // 2. Crear superblock.config
-        sprintf(path, "%s/superblock.config", punto_montaje);
-        FILE* sb = fopen(path, "w+");
-        if (!sb) {
-            log_error(logger, "Error creando superblock.config: %s", strerror(errno));
-            return;
-        }
-        fprintf(sb, "FS_SIZE=%d\nBLOCK_SIZE=%d\n", fs_size, block_size);
-        fclose(sb);
-
-        // 3. Crear bitmap.bin inicializado en 0
         sprintf(path, "%s/bitmap.bin", punto_montaje);
         int fd_bitmap = open(path, O_CREAT | O_RDWR, 0666);
         if (fd_bitmap < 0) {
             log_error(logger, "Error creando bitmap.bin: %s", strerror(errno));
-            return;
+            abort();
         }
-        int n_bloques = fs_size / block_size;
-        size_t bitmap_bytes = (n_bloques + 7) / 8;
+
         ftruncate(fd_bitmap, bitmap_bytes);
 
-        void* bitmap_ptr = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd_bitmap, 0);
+        bitmap_ptr = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd_bitmap, 0);
         if (bitmap_ptr == MAP_FAILED) {
             log_error(logger, "Error en mmap bitmap.bin: %s", strerror(errno));
             close(fd_bitmap);
-            return;
+            abort();
         }
-        memset(bitmap_ptr, 0, bitmap_bytes);  // todos los bloques libres
+
+        bitmap = bitarray_create_with_mode(bitmap_ptr, bitmap_bytes, LSB_FIRST);
+
+        for (int i = 0; i < n_bloques; i++) {
+            bitarray_clean_bit(bitmap, i);
+        }
+
         msync(bitmap_ptr, bitmap_bytes, MS_SYNC);
-        munmap(bitmap_ptr, bitmap_bytes);
         close(fd_bitmap);
 
-        // 4. Crear blocks_hash_index.config vacío
+        log_info(logger, "Bitmap creado con %d bloques (%zu bytes)", n_bloques, bitmap_bytes);
+
         sprintf(path, "%s/blocks_hash_index.config", punto_montaje);
         FILE* hash_index = fopen(path, "w+");
         if (!hash_index) {
             log_error(logger, "Error creando blocks_hash_index.config: %s", strerror(errno));
-            return;
+            abort();
         }
         fclose(hash_index);
 
-        // 5. Crear directorio y archivo initial_file con tag BASE
         sprintf(path, "%s/files/initial_file", punto_montaje);
         mkdir(path, 0777);
 
@@ -132,40 +241,46 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         sprintf(path, "%s/files/initial_file/BASE/logical_blocks", punto_montaje);
         mkdir(path, 0777);
 
-        // metadata.config del BASE
         sprintf(path, "%s/files/initial_file/BASE/metadata.config", punto_montaje);
         FILE* meta = fopen(path, "w+");
         if (!meta) {
-            log_error(logger, "Error creando metadata.config inicial: %s", strerror(errno));
-            return;
+            log_error(logger, "Error creando metadata.config: %s", strerror(errno));
+            abort();
         }
         fprintf(meta, "TAMANIO=%d\nESTADO=WORK_IN_PROGRESS\nBLOCKS=[0]\n", block_size);
         fclose(meta);
 
-        // crear bloque físico 0
-        sprintf(path, "%s/physical_blocks/block%04d.dat", punto_montaje, 0);
-        FILE* block0 = fopen(path, "w+b");
-        if (!block0) {
-            log_error(logger,"Error creando bloque");
-            abort();
-        }
-        ftruncate(fd_block0, block_size);
-        close(fd_block0);
-
-        // hard link lógico al bloque físico
-        char link_path[512];
-        sprintf(link_path, "%s/files/initial_file/BASE/logical_blocks/000000.dat", punto_montaje);
-        link(path, link_path);
-
-        log_info(logger, "FS inicializado correctamente en modo FRESH_START");
+        log_info(logger, "FS inicializado correctamente (FRESH_START)");
     } else {
         log_info(logger, "Levantando File System existente en %s", punto_montaje);
-        // acá en el Check 2 todavía no hace falta leer estructuras
+
+        sprintf(path, "%s/bitmap.bin", punto_montaje);
+        int fd_bitmap = open(path, O_RDWR, 0666);
+        if (fd_bitmap < 0) {
+            log_error(logger, "No se pudo abrir bitmap.bin: %s", strerror(errno));
+            return;
+        }
+
+        int n_bloques = fs_size / block_size;
+        size_t bitmap_bytes = (n_bloques + 7) / 8;
+
+        void* bitmap_ptr = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd_bitmap, 0);
+        if (bitmap_ptr == MAP_FAILED) {
+            log_error(logger, "Error en mmap bitmap.bin existente: %s", strerror(errno));
+            close(fd_bitmap);
+            return;
+        }
+
+        t_bitarray* bitmap = bitarray_create_with_mode(bitmap_ptr, bitmap_bytes, LSB_FIRST);
+
+        close(fd_bitmap);
     }
 }
-int limpiar_directorio(const char* path) {
+
+int limpiar_directorio(char* path)
+{
     DIR* dir = opendir(path);
-    if (!dir) return -1;  // no existe o no se pudo abrir
+    if (!dir) return -1;
 
     struct dirent* entry;
     char filepath[1024];
@@ -180,11 +295,9 @@ int limpiar_directorio(const char* path) {
         struct stat st;
         if (stat(filepath, &st) == 0) {
             if (S_ISDIR(st.st_mode)) {
-                // Si es un directorio -> limpiar recursivamente y luego borrarlo
                 limpiar_directorio(filepath);
                 rmdir(filepath);
             } else {
-                // Si es archivo -> borrarlo
                 remove(filepath);
             }
         }
@@ -193,39 +306,11 @@ int limpiar_directorio(const char* path) {
     closedir(dir);
     return 0;
 }
-void atender_workers(int conexion_cliente, int block_size, t_log* logger, t_list* lista_clientes)
+
+void liberar_bitmap(t_bitarray* bitmap, void* bitmap_ptr)
 {
-    int cod_op = recibir_operacion(conexion_cliente);
-    
-    int id_worker = recibir_int(conexion_cliente);
-
-    t_worker* worker = malloc(sizeof(t_worker));
-    worker->id_worker = id_worker;
-    worker->id_query = -1;
-
-    t_cliente* cliente = malloc(sizeof(t_cliente));
-    cliente->conexion = conexion_cliente;
-    cliente->modulo = MODULO_WORKER;
-    cliente->info = worker;
-
-    list_add(lista_clientes, cliente);
-
-    log_info(logger, "## Se conecta el Worker %d - Cantidad de Workers: %d", id_worker, list_size(lista_clientes));
-
-    enviar_int(block_size, conexion_cliente);
-
-    char buffer[1];
-    int status = recv(conexion_cliente, buffer, sizeof(buffer), 0);
-
-    if (status == 0) {
-        list_remove_element(lista_clientes, cliente);
-        log_info(logger, "## Se desconecta el Worker %d - Cantidad de Workers: %d",
-                        id_worker, list_size(lista_clientes));
-
-        liberar_cliente(cliente);
-    } else if (status == -1) {
-        // Error de conexión
-        log_error(logger, "## Ocurrio un error desconocido; llego un mensaje de error del Worker");
-        liberar_cliente(cliente);
-    }
+    msync(bitmap_ptr, bitmap, MS_SYNC);
+    munmap(bitmap_ptr, bitmap);
+    bitarray_destroy(bitmap);
+    free(bitmap_ptr);
 }
