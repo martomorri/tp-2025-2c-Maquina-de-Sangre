@@ -186,7 +186,7 @@ t_list* parsear_query(char* full_path_query){
         list_add(query_parseada, instruccion);
     }
     free(linea);
-    fclose(file);
+    fclose(query);
     return query_parseada;
 }
 
