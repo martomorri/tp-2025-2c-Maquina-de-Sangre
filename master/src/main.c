@@ -187,29 +187,28 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     list_add(lista_clientes, cliente);
     pthread_mutex_unlock(&mutex_clientes);
 
-    pthread_mutex_lock(&mutex_ready_queue);
-    queue_push(cola_ready_queries, query_recibida);
-    if(string_equals_ignore_case(algoritmo_planificacion, "PRIORIDADES"))
-    {
-        // Ordenar cola? (No se puede ordenar una cola asi que por ahi tenemos que usar una lista?)
-        // Verificar si alguna que esta en EXEC es de menor prioridad que la que entro
+    pthread_mutex_lock(&mutex_queries);
+    list_add_sorted(lista_queries, query_recibida, prioridad_mas_alta);
+    pthread_mutex_unlock(&mutex_queries);
+
+    if(string_equals_ignore_case(algoritmo_planificacion, "FIFO")) {
+        pthread_mutex_lock(&mutex_ready_queue);
+        queue_push(cola_ready_queries, query_recibida);
+        pthread_mutex_unlock(&mutex_ready_queue);
+    } else {
+        
     }
-    pthread_mutex_unlock(&mutex_ready_queue);
 
     sem_post(&sem_ready_queries);
 
     pthread_mutex_lock(&mutex_queries);
-    list_add(lista_queries, query_recibida);
-    pthread_mutex_unlock(&mutex_queries);
-
-    pthread_mutex_lock(&mutex_workers);
     log_info(logger,
         "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprogramación %d",
         query_recibida->archivo_query,
         query_recibida->prioridad,
         query_recibida->id,
-        list_size(lista_workers));
-    pthread_mutex_unlock(&mutex_workers);
+        list_size(lista_queries));
+    pthread_mutex_unlock(&mutex_queries);
 
     char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
@@ -227,6 +226,14 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         liberar_conexion(conexion_query_control);
     }
 
+}
+
+bool prioridad_mas_alta(void* a, void* b) {
+    t_query* q1 = (t_query*) a;
+    t_query* q2 = (t_query*) b;
+
+    // Si q1 tiene menor número de prioridad, va antes.
+    return q1->prioridad - q2->prioridad;
 }
 
 int asignar_id_query(t_list* lista_queries)
@@ -284,8 +291,10 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
     pthread_mutex_unlock(&mutex_ready_queue);
 
     if (query != NULL) {
+        pthread_mutex_lock(&mutex_queries);
         worker->id_query = query->id;
         query->estado = EXEC;
+        pthread_mutex_unlock(&mutex_queries);
 
         respuesta_handshake_worker(conexion_worker, *query);
         log_info(logger, "## Se envía la Query %d al Worker %d", query->id, *id_worker);
@@ -326,6 +335,7 @@ t_query query(int id_query, char* archivo_query, int prioridad) {
     query.id = id_query;
     query.archivo_query = archivo_query;
     query.prioridad = prioridad;
+    // query.program_counter = 0;
     query.estado = READY;
     return query;
 }

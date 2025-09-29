@@ -17,9 +17,9 @@ typedef struct {
     int block_size;
 } t_conexion;
 
-void atender_workers(int, int, t_log*, t_list*);
-void inicializar_fs(int, char*, int, int, t_bitarray*, void*, t_log*);
+void atender_worker(void* arg);
+void inicializar_fs(int, char*, int, int, t_bitarray**, void**, t_log*);
 int limpiar_directorio(char*);
-void liberar_bitmap(t_bitarray* bitmap, void* bitmap_ptr);
+void liberar_bitmap(t_bitarray*, void*, size_t);
 
 #endif // STORAGE_H

@@ -21,6 +21,7 @@ typedef struct {
 
 void atender_cliente(void*);
 void atender_query_control(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
+bool prioridad_mas_alta(void*, void*);
 int asignar_id_query(t_list*);
 void atender_worker(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
 void respuesta_handshake_worker(int, t_query);
