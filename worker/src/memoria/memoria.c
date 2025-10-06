@@ -1,5 +1,6 @@
 #include "worker.h"
 #include "../../worker/src/memoria/memoria.h"
+
 t_marco_pagina* iniciar_memoria(int tamanio_memoria, int tamanio_bloque_storage){
     int cantidad_marcos = tamanio_memoria / tamanio_bloque_storage;
     t_marco_pagina* memoria = malloc(cantidad_marcos * sizeof(t_marco_pagina));
@@ -12,21 +13,26 @@ t_marco_pagina* iniciar_memoria(int tamanio_memoria, int tamanio_bloque_storage)
     return memoria;
 }   
 
-void tabla_paginas(char* file, char* tag, t_list* tablas_paginas){ // revisar, está raro. tal vez no se ponga lista[indice]
-    t_tabla_paginas tabla = NULL;
-    t_entrada_pagina pagina;
-    for(int i=0, i< list_size(tablas_paginas), i++){
-        if (strcmp(tablas_paginas[i].nombre_file, file) == 0 && strcmp(tablas_paginas[i].nombre_tag, tabla_pagina == 0 && list_size(tabla_paginas[i].paginas)>=1) {
-            tabla = tablas_paginas[i];
+t_tabla_paginas* obtener_tabla_paginas(char* file, char* tag, t_list* tablas_paginas){
+    t_tabla_paginas* tabla_encontrada = NULL;
+    
+    for(int i = 0; i < list_size(tablas_paginas); i++){
+        t_tabla_paginas* tabla = list_get(tablas_paginas, i);
+        if (strcmp(tabla->nombre_file, file) == 0 && strcmp(tabla->nombre_tag, tag) == 0) {
+            tabla_encontrada = tabla;
+            break;
         }
     }
-
-    if(tabla = NULL){
-        tabla.nombre_file = file;
-        tabla.nombre_tag = tag;
-        tabla.paginas = [];
-        list_add(tabla.paginas, pagina);
+    
+    if (tabla_encontrada != NULL) {
+        return tabla_encontrada;
+    } else {
+        t_tabla_paginas* nueva_tabla = malloc(sizeof(t_tabla_paginas));
+        nueva_tabla->nombre_file = strdup(file);
+        nueva_tabla->nombre_tag = strdup(tag);
+        nueva_tabla->paginas = list_create();
+        
+        list_add(tablas_paginas, nueva_tabla);
+        return nueva_tabla;
     }
-
-
 }
