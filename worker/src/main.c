@@ -1,5 +1,5 @@
 #include "worker.h"
-#include "memoria_interna.c"
+#include "memoria/memoria.h"
 
 #define NUM_ARGS 2
 
@@ -25,7 +25,6 @@ int main(int argc, char* argv[]) {
     char* algoritmo_reemplazo;
     char* path_queries;
     t_log_level log_level;
-    char* path_query;
     char* full_path_query;
 
     t_log* logger;
@@ -81,6 +80,12 @@ int main(int argc, char* argv[]) {
     ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id);
 
     liberar_conexion(conexion_master);
+
+    free(query_id_path.id);
+    free(query_id_path.path);
+    free(full_path_query);
+    list_destroy_and_destroy_elements(query_parseada, free);
+
     terminar_programa(conexion_storage, logger, config);
     
     return 0;
@@ -107,8 +112,14 @@ t_query_id_path handshake_master(int conexion, t_modulo modulo, int id_worker, t
     log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
 
     t_query_id_path query_id_path;
-    query_id_path.id = query_id;
-    query_id_path.path = query_path;
+
+    query_id_path.id = malloc(sizeof(int));
+    *(query_id_path.id) = *query_id;
+
+    query_id_path.path = strdup(path_query);
+
+    list_destroy_and_destroy_elements(lista, free);
+
     return query_id_path;
 }
 
@@ -184,11 +195,11 @@ t_list* parsear_query(char* full_path_query){
     t_list* query_parseada = list_create();
     char* linea = NULL;
     size_t len = 0;
-    ssize_t read;
-
-    while ((read = getline(&linea, &len, file)) != -1) {
-        linea[strcspn(linea, "\n")] = 0; // saca el salto de linea
-        char* instruccion = malloc(strlen(linea) + 1);
+    //ssize_t read;
+    //while ((read = getline(&linea, &len, query)) != -1) {
+    while ((getline(&linea, &len, query)) != -1) {
+        linea[strcspn(linea, "\n")] = 0;
+        char* instruccion = strdup(linea);
         strcpy(instruccion, linea);
 
         list_add(query_parseada, instruccion);
@@ -198,40 +209,40 @@ t_list* parsear_query(char* full_path_query){
     return query_parseada;
 }
 
-ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int id_query){
+void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query){
     int program_counter = 0;
-    int instrucciones = list_size(query_parseada);
+    int cant_instrucciones = list_size(query_parseada);
+    int debe_esperar = 0;
+    int ok = 1;
 
-    while (program_counter < instrucciones) {
+    while (program_counter < cant_instrucciones) {
         char* instruccion_completa = list_get(query_parseada, program_counter);
-        char* instruccion;
+        char* instruccion = NULL;
         char* parametros;
         strcpy(instruccion, instruccion_completa);
 
         char* espacio = strchr(instruccion_completa, ' ');
-        
-        int debe_esperar;
 
         if (espacio != NULL) {
             *espacio = '\0';
             parametros = espacio + 1;
         }
 
-        log_debug(logger, "## Query %d: FETCH - Program Counter: %d - %s", id_query, program_counter, instruccion);
+        log_debug(logger, "## Query %d: FETCH - Program Counter: %d - %s", *id_query, program_counter, instruccion);
 
+        t_operacion operacion = obtener_operacion_enum(instruccion);
+        debe_esperar = ejecutar_instruccion(operacion, parametros,conexion_storage, conexion_master, block_size_storage);
 
-        int debe_esperar = ejecutar_instruccion(obtener_operacion_enum(instruccion), parametros,conexion_storage, conexion_master, block_size_storage);
-
-        log_debug(logger, "## Query %d: - Instrucción realizada: %s", id_query, instruccion);
+        log_debug(logger, "## Query %d: - Instrucción realizada: %s", *id_query, instruccion);
 
         if (debe_esperar) {
-            int ok = esperar_respuesta_storage(conexion_storage);
+            ok = esperar_respuesta_storage(conexion_storage);
             if (!ok) {
                 printf("Error al ejecutar instrucción %d\n", program_counter);
                 break;
             }
         }
-        program_counter++;
+        program_counter ++;
     }
 }
 
@@ -287,8 +298,7 @@ void instruccion_create(char* parametros, int conexion_storage){
     t_operacion operacion = CREAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
-    char* nombre_file;
+    char* nombre_file = NULL;
     char* tag;
     char* dos_puntos;
     int tamanio = 0;
@@ -297,9 +307,10 @@ void instruccion_create(char* parametros, int conexion_storage){
     *dos_puntos = '\0';
     strcpy(nombre_file, parametro);
     tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
     agregar_a_paquete(paquete, tag, strlen(tag)+1);
-    agregar_a_paquete(paquete, tamanio, sizeof(int));
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
     enviar_paquete(paquete, conexion_storage);
 }
 
@@ -309,11 +320,12 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
     char* parametro = strtok(parametros," ");
     contador_parametros++;
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
-    char* nombre_file;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file = NULL;
     char* tag;
     char* dos_puntos;
-    while(parametro!=NULL && contador_parametros < 3){
+    int tamanio;
+    while(parametro !=NULL && contador_parametros < 3){
         parametro = strtok(NULL," ");
         contador_parametros++;
         dos_puntos = strchr(parametro, ':');
@@ -327,8 +339,9 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
             
         }
         else {
-            if(contador_parametros == 2 && atoi(*parametro) % block_size_storage == 0){
-                agregar_a_paquete(paquete, atoi(*parametro), sizeof(int));
+            tamanio = atoi(parametro);
+            if(contador_parametros == 2 && tamanio % block_size_storage == 0){
+                agregar_a_paquete(paquete, &tamanio, sizeof(int));
             } else if(contador_parametros != 2){
                 agregar_a_paquete(paquete, parametro, strlen(parametro)+1);
             }
@@ -342,8 +355,7 @@ void instruccion_delete(char* parametros, int conexion_storage) {
     t_operacion operacion = ELIMINAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
-    char* nombre_file;
+    char* nombre_file = NULL;
     char* tag;
     char* dos_puntos;
     parametro = strtok(NULL," ");
@@ -351,6 +363,7 @@ void instruccion_delete(char* parametros, int conexion_storage) {
     *dos_puntos = '\0';
     strcpy(nombre_file, parametro);
     tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
     agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
     enviar_paquete(paquete, conexion_storage);
@@ -362,8 +375,8 @@ void instruccion_tag(char* parametros, int conexion_storage) {
     char* parametro = strtok(parametros," ");
     contador_parametros++;
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
-    char* nombre_file;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file = NULL;
     char* tag;
     char* dos_puntos;
     
@@ -384,8 +397,8 @@ void instruccion_commit(char* parametros, int conexion_storage) {
     t_operacion operacion = COMMIT_TAG; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, operacion, sizeof(t_operacion));
-    char* nombre_file;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file = NULL;
     char* tag;
     char* dos_puntos;
     parametro = strtok(NULL," ");
@@ -430,15 +443,4 @@ t_operacion obtener_operacion_enum(char* instruccion) {
         printf("Operacion desconocida: %s\n", instruccion);
         return -1;
     }
-}
-
-void liberar_tablas_paginas() {
-    for (int i = 0; i < list_size(tablas_paginas_global); i++) {
-        t_tabla_paginas* tabla = list_get(tablas_paginas_global, i);
-        free(tabla->nombre_file);
-        free(tabla->nombre_tag);
-        list_destroy_and_destroy_elements(tabla->paginas, free);
-        free(tabla);
-    }
-    list_destroy(tablas_paginas_global);
 }
