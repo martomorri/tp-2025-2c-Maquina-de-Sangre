@@ -24,6 +24,7 @@ typedef struct {
 } t_tabla_paginas;
 
 t_marco_pagina* iniciar_memoria (int, int);
+void liberar_memoria(t_marco_pagina*, int);
 t_tabla_paginas* obtener_tabla_paginas(char*, char*, t_list*);
 void liberar_tablas_paginas(t_list*);
 

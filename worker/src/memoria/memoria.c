@@ -11,7 +11,14 @@ t_marco_pagina* iniciar_memoria(int tamanio_memoria, int tamanio_bloque_storage)
         memoria[i].sucio = 0;
     }
     return memoria;
-}   
+}
+
+void liberar_memoria(t_marco_pagina* memoria, int cantidad_marcos) {
+    for (int i = 0; i < cantidad_marcos; i++) {
+        free(memoria[i].data);
+    }
+    free(memoria);
+}
 
 t_tabla_paginas* obtener_tabla_paginas(char* file, char* tag, t_list* tablas_paginas){
     t_tabla_paginas* tabla_encontrada = NULL;
