@@ -1,6 +1,10 @@
 #include "worker.h"
+#include "memoria/memoria.h"
 
 #define NUM_ARGS 2
+
+
+t_list* tablas_paginas_global;
 
 int main(int argc, char* argv[]) {
     
@@ -21,6 +25,7 @@ int main(int argc, char* argv[]) {
     char* algoritmo_reemplazo;
     char* path_queries;
     t_log_level log_level;
+    char* full_path_query;
 
     t_log* logger;
 	t_config* config;
@@ -28,8 +33,6 @@ int main(int argc, char* argv[]) {
     config = iniciar_config(archivo_config);
 
 	if (config == NULL) {
-		// ¡No se pudo crear el config!
-		// Terminemos el programa
 		printf("No se pudo crear el config.\n");
 		abort();
 	}
@@ -54,27 +57,41 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Logger Iniciado");
 
+    tablas_paginas_global = list_create();
+
     int conexion_master = crear_conexion(ip_master, puerto_master);
 
     log_debug(logger, "## Worker %d se conecto con Master", id_worker);
 
-    handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
+    t_query_id_path query_id_path= handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
 
+    full_path_query = combinar_path_query(path_queries, query_id_path.path);
+    t_list* query_parseada = parsear_query(full_path_query);
+
+    
     // esperar_respuesta_master(conexion_master, logger);
 
     int conexion_storage = crear_conexion(ip_storage, puerto_storage);
 
     log_debug(logger, "## Worker %d se conecto con Storage", id_worker);
 
-    handshake_storage(conexion_storage, id_worker, logger);
+    int block_size_storage = handshake_storage(conexion_storage, id_worker, logger);
+
+    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id);
 
     liberar_conexion(conexion_master);
+
+    free(query_id_path.id);
+    free(query_id_path.path);
+    free(full_path_query);
+    list_destroy_and_destroy_elements(query_parseada, free);
+
     terminar_programa(conexion_storage, logger, config);
     
     return 0;
 }
 
-void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
+t_query_id_path handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
 {
 	t_paquete* paquete = crear_paquete();
 
@@ -92,13 +109,21 @@ void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logge
     t_list* lista = recibir_paquete(conexion);
     int* query_id = list_get(lista, 0);
     char* path_query = list_get(lista, 1);
-    
     log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", *query_id, path_query);
 
+    t_query_id_path query_id_path;
+
+    query_id_path.id = malloc(sizeof(int));
+    *(query_id_path.id) = *query_id;
+
+    query_id_path.path = strdup(path_query);
+
     list_destroy_and_destroy_elements(lista, free);
+
+    return query_id_path;
 }
 
-void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
+int handshake_storage(int conexion_storage, int id_worker, t_log* logger)
 {
     enviar_int(id_worker, conexion_storage);
 
@@ -107,6 +132,8 @@ void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
     int block_size = recibir_int(conexion_storage);
 
     log_debug(logger, "## El tamaño de bloque recibido desde Storage es de %d bytes", block_size);
+
+    return block_size;
 }
 
 /*void esperar_respuesta_master(int conexion_master, t_log* logger)
@@ -149,3 +176,286 @@ void handshake_storage(int conexion_storage, int id_worker, t_log* logger)
         }
     }
 }*/
+
+
+char* combinar_path_query(char* path_queries, char* path_query){
+    char* full_path = malloc(strlen(path_queries) + strlen(path_query) + 1);
+    strcpy(full_path, path_queries);
+    strcat(full_path, path_query);
+    return full_path;
+}
+
+t_list* parsear_query(char* full_path_query){
+    FILE* query = fopen(full_path_query, "r");
+    if (!query) {
+        perror("Error abriendo archivo de query");
+        return NULL;
+    }
+
+    t_list* query_parseada = list_create();
+    char* linea = NULL;
+    size_t len = 0;
+    while ((getline(&linea, &len, query)) != -1) {
+        linea[strcspn(linea, "\n")] = 0;
+        
+        char* instruccion = strdup(linea);
+
+        list_add(query_parseada, instruccion);
+    }
+    free(linea);
+    fclose(query);
+    return query_parseada;
+}
+
+void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query) {
+    int program_counter = 0;
+    int cant_instrucciones = list_size(query_parseada);
+    int debe_esperar = 0;
+    int ok = 1;
+
+    char* instruccion_completa;
+    char* instruccion;
+    char* parametros;
+    char* espacio;
+    char* copia;
+    while (program_counter < cant_instrucciones) {
+        instruccion_completa = list_get(query_parseada, program_counter);
+        copia = strdup(instruccion_completa);
+        espacio = strchr(copia, ' ');
+
+        if (espacio != NULL) {
+            *espacio = '\0';
+            parametros = espacio + 1;
+        } else {
+            parametros = NULL;
+        }
+
+        instruccion = copia;
+
+        log_debug(logger, "## Query %d: FETCH - Program Counter: %d - %s", *id_query, program_counter, instruccion);
+
+        t_operacion operacion = obtener_operacion_enum(instruccion);
+        debe_esperar = ejecutar_instruccion(operacion, parametros, conexion_storage, conexion_master, block_size_storage);
+
+        log_debug(logger, "## Query %d: - Instrucción realizada: %s", *id_query, instruccion);
+
+        if (debe_esperar) {
+            ok = esperar_respuesta_storage(conexion_storage);
+            if (!ok) {
+                printf("Error al ejecutar instrucción %d\n", program_counter);
+                free(copia);
+                break;
+            }
+        }
+
+        free(copia);
+        program_counter++;
+    }
+}
+
+
+int ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion_storage, int conexion_master, int block_size_storage) {
+    int debe_esperar = 0;
+    switch (instruccion) {
+        case CREAR_ARCHIVO:
+            instruccion_create(parametros, conexion_storage);
+            debe_esperar = 1;
+            break;
+
+        case TRUNCAR_ARCHIVO:
+            instruccion_truncate(parametros, conexion_storage, block_size_storage);
+            debe_esperar = 1;
+            break;
+
+        case ESCRIBIR_BLOQUE:
+            break;
+
+        case LEER_BLOQUE: 
+            break;
+        
+
+        case CREAR_TAG:
+            instruccion_tag(parametros, conexion_storage);
+            debe_esperar = 1;
+            break;
+
+        case COMMIT_TAG:
+            instruccion_commit(parametros, conexion_storage);
+            debe_esperar = 1;
+            break;
+
+        case FLUSH:
+            break;
+
+        case ELIMINAR_ARCHIVO:
+            instruccion_delete(parametros, conexion_storage);
+            debe_esperar = 1;
+            break;
+
+        case FIN_QUERY:
+            enviar_int(FIN_QUERY, conexion_master);
+            break;
+    }
+    return debe_esperar;
+}
+
+// ver que onda con los estados de una query. pueden estar mal???
+// en caso de que si, pasar el estado de ejecucion de la query
+
+void instruccion_create(char* parametros, int conexion_storage){
+    t_operacion operacion = CREAR_ARCHIVO; 
+    char* parametro = strtok(parametros," ");
+    t_paquete* paquete = crear_paquete();
+    char* nombre_file = strdup(parametros);
+    char* tag;
+    char* dos_puntos;
+    int tamanio = 0;
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(tag)+1);
+    agregar_a_paquete(paquete, &tamanio, sizeof(int));
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
+    free(nombre_file);
+}
+
+void instruccion_truncate(char* parametros, int conexion_storage, int block_size_storage){
+    t_operacion operacion = TRUNCAR_ARCHIVO; 
+    int contador_parametros = 0;
+    char* parametro = strtok(parametros," ");
+    contador_parametros++;
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    int tamanio;
+    while(parametro !=NULL && contador_parametros < 3){
+        parametro = strtok(NULL," ");
+        contador_parametros++;
+        dos_puntos = strchr(parametro, ':');
+
+        if (dos_puntos != NULL) {
+            *dos_puntos = '\0';
+            nombre_file = strdup(parametros);
+            tag = dos_puntos + 1;
+            agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+            agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+            
+        }
+        else {
+            tamanio = atoi(parametro);
+            if(contador_parametros == 2 && tamanio % block_size_storage == 0){
+                agregar_a_paquete(paquete, &tamanio, sizeof(int));
+            } else if(contador_parametros != 2){
+                agregar_a_paquete(paquete, parametro, strlen(parametro)+1);
+            }
+        }
+    }
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
+    free(nombre_file);
+}
+
+void instruccion_delete(char* parametros, int conexion_storage) {
+    t_operacion operacion = ELIMINAR_ARCHIVO; 
+    char* parametro = strtok(parametros," ");
+    t_paquete* paquete = crear_paquete();
+    char* nombre_file = strdup(parametros);
+    char* tag;
+    char* dos_puntos;
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
+    free(nombre_file);
+}
+
+void instruccion_tag(char* parametros, int conexion_storage) {
+    t_operacion operacion = CREAR_TAG;
+    int contador_parametros = 0;
+    char* parametro = strtok(parametros," ");
+    contador_parametros++;
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    
+    while(parametro!=NULL && contador_parametros < 3){
+        parametro = strtok(NULL," ");
+        contador_parametros++;
+        dos_puntos = strchr(parametro, ':');
+        *dos_puntos = '\0';
+        nombre_file = strdup(parametros);
+        tag = dos_puntos + 1;
+        agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+        agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    }
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
+    free(nombre_file);
+}
+
+void instruccion_commit(char* parametros, int conexion_storage) {
+    t_operacion operacion = COMMIT_TAG; 
+    char* parametro = strtok(parametros," ");
+    t_paquete* paquete = crear_paquete();
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    char* nombre_file;
+    char* tag;
+    char* dos_puntos;
+    parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametro, ':');
+    *dos_puntos = '\0';
+    nombre_file = strdup(parametros);
+    tag = dos_puntos + 1;
+    agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
+    free(nombre_file);
+}
+
+int esperar_respuesta_storage(int conexion_storage) {
+
+    int cod_op = recibir_operacion(conexion_storage);
+
+    int respuesta_de_instruccion = 2;
+    while(respuesta_de_instruccion == 2) {
+        respuesta_de_instruccion = recibir_int(conexion_storage);
+    }
+    return respuesta_de_instruccion;
+}
+
+t_operacion obtener_operacion_enum(char* instruccion) {
+    if (strcmp(instruccion, "CREATE") == 0) {
+        return CREAR_ARCHIVO;
+    } else if (strcmp(instruccion, "TRUNCATE") == 0) {
+        return TRUNCAR_ARCHIVO;
+    } else if (strcmp(instruccion, "DELETE") == 0) {
+        return ELIMINAR_ARCHIVO;
+    } else if (strcmp(instruccion, "TAG") == 0) {
+        return CREAR_TAG;
+    } else if (strcmp(instruccion, "COMMIT") == 0) {
+        return COMMIT_TAG;
+    } else if (strcmp(instruccion, "WRITE") == 0) {
+        return ESCRIBIR_BLOQUE;
+    } else if (strcmp(instruccion, "READ") == 0) {
+        return LEER_BLOQUE;
+    } else if (strcmp(instruccion, "END") == 0) {
+        return FIN_QUERY;
+    } else {
+        printf("Operacion desconocida: %s\n", instruccion);
+        return -1;
+    }
+}

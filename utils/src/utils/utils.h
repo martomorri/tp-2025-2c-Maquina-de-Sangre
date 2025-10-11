@@ -14,7 +14,8 @@
 #include<commons/collections/list.h>
 #include<commons/collections/queue.h>
 #include<assert.h>
-#include <pthread.h>
+#include<pthread.h>
+#include<semaphore.h>
 
 typedef enum
 {
@@ -32,6 +33,18 @@ typedef enum {
     EXEC,
     EXIT
 } t_estado_query;
+
+typedef enum {
+    CREAR_ARCHIVO,
+    TRUNCAR_ARCHIVO,
+    ELIMINAR_ARCHIVO,
+    CREAR_TAG,
+    COMMIT_TAG,
+    ESCRIBIR_BLOQUE,
+    LEER_BLOQUE,
+    FIN_QUERY,
+    FLUSH  
+} t_operacion;
 
 typedef struct {
     int id;
