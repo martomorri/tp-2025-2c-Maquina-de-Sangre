@@ -52,6 +52,7 @@ typedef struct {
     char* archivo_query;
     int prioridad;
     t_estado_query estado;
+    int program_counter;
     char* motivo_desconexion;
 } t_query;
 
