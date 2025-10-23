@@ -21,7 +21,7 @@ typedef enum
 {
 	MENSAJE,
 	PAQUETE
-}op_code;
+} op_code;
 
 typedef enum {
     MODULO_QUERY_CONTROL,
@@ -43,6 +43,7 @@ typedef enum {
     ESCRIBIR_BLOQUE,
     LEER_BLOQUE,
     FIN_QUERY,
+    DESALOJAR_QUERY,
     FLUSH  
 } t_operacion;
 
