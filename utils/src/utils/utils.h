@@ -53,7 +53,7 @@ typedef struct {
     int prioridad;
     t_estado_query estado;
     int program_counter;
-    char* motivo_desconexion;
+    char* motivo_finalizacion;
 } t_query;
 
 typedef struct {
