@@ -21,7 +21,7 @@ typedef enum
 {
 	MENSAJE,
 	PAQUETE
-}op_code;
+} op_code;
 
 typedef enum {
     MODULO_QUERY_CONTROL,
@@ -43,7 +43,10 @@ typedef enum {
     ESCRIBIR_BLOQUE,
     LEER_BLOQUE,
     FIN_QUERY,
-    FLUSH  
+    QUERY_DESALOJADA,
+    MENSAJE_LECTURA,
+    DESALOJAR_QUERY,
+    FLUSH
 } t_operacion;
 
 typedef struct {
@@ -51,6 +54,8 @@ typedef struct {
     char* archivo_query;
     int prioridad;
     t_estado_query estado;
+    int program_counter;
+    char* motivo_finalizacion;
 } t_query;
 
 typedef struct {

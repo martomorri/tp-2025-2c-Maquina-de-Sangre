@@ -265,6 +265,7 @@ void liberar_query(void* elemento)
 {
     t_query* query = (t_query*) elemento;
     free(query->archivo_query);
+	free(query->motivo_finalizacion);
     free(query);
 }
 
