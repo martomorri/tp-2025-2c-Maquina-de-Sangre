@@ -44,8 +44,9 @@ typedef enum {
     LEER_BLOQUE,
     FIN_QUERY,
     QUERY_DESALOJADA,
+    MENSAJE_LECTURA,
     DESALOJAR_QUERY,
-    FLUSH  
+    FLUSH
 } t_operacion;
 
 typedef struct {
