@@ -43,6 +43,7 @@ typedef enum {
     ESCRIBIR_BLOQUE,
     LEER_BLOQUE,
     FIN_QUERY,
+    QUERY_DESALOJADA,
     DESALOJAR_QUERY,
     FLUSH  
 } t_operacion;
