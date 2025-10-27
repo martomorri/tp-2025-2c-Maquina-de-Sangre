@@ -8,6 +8,12 @@ typedef struct {
     char* path;
 } t_query_id_path;
 
+typedef struct {
+    int* flag_desalojo;
+    int* conexion_master;
+    t_log* logger;
+} t_args_desalojo;
+
 t_query_id_path handshake_master(int, t_modulo, int, t_log*);
 int handshake_storage(int, int, t_log*);
 //void esperar_respuesta_master(int, t_log*);

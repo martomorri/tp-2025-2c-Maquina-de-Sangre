@@ -3,7 +3,7 @@
 
 #define NUM_ARGS 2
 
-
+pthread_mutex_t mutex_flag_desalojo;
 t_list* tablas_paginas_global;
 
 int main(int argc, char* argv[]) {
@@ -77,7 +77,23 @@ int main(int argc, char* argv[]) {
 
     int block_size_storage = handshake_storage(conexion_storage, id_worker, logger);
 
-    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id);
+
+    pthread_mutex_init(&mutex_flag_desalojo, NULL);
+    pthread_t hilo_desalojo;
+
+    t_info_desalojo* info_desalojo = malloc(sizeof(t_info_desalojo));
+    info_desalojo->flag = 0;
+    info_desalojo->conexion = conexion_master;
+    info_desalojo->logger = logger;
+    pthread_create(&hilo_desalojo, NULL, esperar_mensaje_desalojo, info_desalojo);
+    pthread_detach(hilo_desalojo);
+
+
+
+
+
+
+    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id /*, program_counter*/);
 
     liberar_conexion(conexion_master);
 
@@ -207,8 +223,8 @@ t_list* parsear_query(char* full_path_query){
     return query_parseada;
 }
 
-void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query) {
-    int program_counter = 0;
+void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query /*, int program_counter*/) {
+    int program_counter = 0; // capaz lo saquemos
     int cant_instrucciones = list_size(query_parseada);
     int debe_esperar = 0;
     int ok = 1;
@@ -218,7 +234,25 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
     char* parametros;
     char* espacio;
     char* copia;
+
+    int hay_desalojo;
+
+
+
     while (program_counter < cant_instrucciones) {
+
+        pthread_mutex_lock(&mutex_flag_desalojo);
+        hay_desalojo = *flag_desalojo; // revisar dps
+        pthread_mutex_unlock(&mutex_flag_desalojo);
+
+        if (hay_desalojo) {
+            t_paquete* paquete = crear_paquete();
+            t_operacion operacion_desalojar = QUERY_DESALOJADA;
+            agregar_a_paquete(paquete, &operacion_desalojar, sizeof(t_operacion));
+            agregar_a_paquete(paquete, &program_counter, sizeof(int));
+            break;
+        }
+
         instruccion_completa = list_get(query_parseada, program_counter);
         copia = strdup(instruccion_completa);
         espacio = strchr(copia, ' ');
@@ -250,6 +284,15 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
 
         free(copia);
         program_counter++;
+
+
+
+        /*
+
+        if (workerAlojado() ) {
+
+        }
+        */
     }
 }
 
@@ -458,4 +501,58 @@ t_operacion obtener_operacion_enum(char* instruccion) {
         printf("Operacion desconocida: %s\n", instruccion);
         return -1;
     }
+}
+
+/*
+void ejecucion_queries() {
+    while (1) {
+        recibir mensaje
+        switch de mensaje {
+            case NUEVA QUERY:
+                ejecutar query (... pc = 0)
+
+            case ALOJADO:
+                program_counter = mensaje recibido del master
+                ejecutar query (... program counter)
+
+            case DESCONEXION:
+        }
+        
+    }
+}
+*/
+
+
+void* esperar_mensaje_desalojo(void* arg) {
+    t_args_desalojo* args = (t_args_desalojo*) arg;
+    int* flag_desalojo = args->flag_desalojo;
+    int* conexion_master = args->conexion_master;
+    t_log* logger = args -> logger;
+
+    t_operacion operacion = recibir_int(*conexion_master);
+
+
+        int cod_op = recibir_operacion(conexion_master);
+        switch (cod_op) {
+            case MENSAJE:
+                t_operacion op = recibir_int(*conexion_master);
+                if (op == DESALOJAR_QUERY) {
+                    pthread_mutex_lock(&mutex_flag_desalojo);
+                    *flag_desalojo = 1;
+                    pthread_mutex_unlock(&mutex_flag_desalojo);
+                    log_debug(logger, "Desalojo recibido - flag activado\n");
+                    
+                } else if (op == FIN_QUERY_SIN_DESALOJO) {
+                    log_debug(logger, "Fin de query sin desalojo");
+                    
+                } else {
+                    log_debug(logger, "Operacion no reconocida");
+                }
+                break;
+            default:
+                break;
+        }
+    
+    
+    return NULL;
 }
