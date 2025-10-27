@@ -656,6 +656,7 @@ void enviar_query(int conexion, t_query query_enviar)
 
     agregar_a_paquete(paquete, &(query_enviar.id), sizeof(int));
     agregar_a_paquete(paquete, query_enviar.archivo_query, strlen(query_enviar.archivo_query) + 1);
+    agregar_a_paquete(paquete, &(query_enviar.program_counter), sizeof(int));
 
     enviar_paquete(paquete, conexion);
 
