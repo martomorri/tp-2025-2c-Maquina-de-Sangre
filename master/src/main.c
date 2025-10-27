@@ -545,12 +545,27 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                         break;
                     
                     case FIN_QUERY:
-                        pthread_mutex_lock(&mutex_queries);
-                        query->motivo_finalizacion = strdup("EXITO");
-                        avisar_finalizacion_query(lista_clientes, query);
-                        pthread_mutex_unlock(&mutex_queries);
-                        log_info(logger, "## Se terminó la Query %d en el Worker %d", id_query, worker->id_worker);
-                        sem_post(&sem_workers_libres);
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "EXITO", logger);
+                        break;
+                    
+                    case ERROR_FILETAG_INEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE/TAG INEXISTENTE", logger);
+                        break;
+
+                    case ERROR_FILETAG_PREEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE/TAG PREEXISTENTE", logger);
+                        break;
+
+                    case ERROR_ESPACIO_INSUFICIENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR ESPACIO INSUFICIENTE", logger);
+                        break;
+
+                    case ERROR_ESCRITURA_NO_PERMITIDA:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR ESCRITURA NO PERMITIDA", logger);
+                        break;
+
+                    case ERROR_OPERACION_FUERA_LIMITE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR OPERACION LECTURA O ESCRITURA FUERA DE LIMITE", logger);
                         break;
                     
                     default:
@@ -560,6 +575,22 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                 list_destroy_and_destroy_elements(lista, free);
                 break;
         }
+    }
+}
+
+void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int id_query, char* motivo_finalizacion, t_log* logger) {
+    pthread_mutex_lock(&mutex_queries);
+    query->motivo_finalizacion = strdup(motivo_finalizacion);
+    avisar_finalizacion_query(lista_clientes, query);
+    pthread_mutex_unlock(&mutex_queries);
+    if (!string_equals_ignore_case(motivo_finalizacion, "EXITO")) {
+        log_debug(logger, "## Se terminó la Query %d en el Worker %d con error: %s", id_query, id_worker, motivo_finalizacion);
+        sem_post(&sem_workers_libres);
+    }
+    else {
+        pthread_mutex_unlock(&mutex_queries);
+        log_info(logger, "## Se terminó la Query %d en el Worker %d", id_query, id_worker);
+        sem_post(&sem_workers_libres);
     }
 }
 

@@ -48,6 +48,7 @@ bool prioridad_mas_alta(void*, void*);
 int asignar_id_query(t_list*);
 void desalojar_query(t_cliente*, t_query*, t_log*, char*);
 void atender_worker(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
+void finalizar_query(t_list*, t_query*, int, int, char*, t_log*);
 t_cliente* buscar_cliente_query(t_list*, int);
 void enviar_mensaje_lectura_qc(char*, char*, int);
 t_cliente* buscar_cliente_por_worker(t_list*, int);

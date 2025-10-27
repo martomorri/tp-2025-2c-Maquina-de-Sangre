@@ -49,6 +49,14 @@ typedef enum {
     FLUSH
 } t_operacion;
 
+typedef enum {
+    ERROR_FILETAG_INEXISTENTE = 400,
+    ERROR_FILETAG_PREEXISTENTE,
+    ERROR_ESPACIO_INSUFICIENTE,
+    ERROR_ESCRITURA_NO_PERMITIDA,
+    ERROR_OPERACION_FUERA_LIMITE
+} t_error;
+
 typedef struct {
     int id;
     char* archivo_query;
