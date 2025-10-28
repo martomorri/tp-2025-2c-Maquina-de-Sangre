@@ -200,7 +200,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
     size_t bitmap_bytes = (n_bloques + 7) / 8;
 
     if (fresh_start) {
-        log_debug(logger, "Inicializando File System desde cero en %s", punto_montaje);
+        log_debug(logger, "## Inicializando File System desde cero en %s", punto_montaje);
 
         // Limpiar directorio existente primero
         limpiar_directorio(punto_montaje);
@@ -209,8 +209,33 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         sprintf(path, "%s/physical_blocks", punto_montaje);
         mkdir(path, 0777);
 
+        for (int i = 0; i < n_bloques; i++) {
+            char bloque_path[512];
+            sprintf(bloque_path, "%s/block%04d.dat", path, i);
+            
+            int fd_bloque = open(bloque_path, O_CREAT | O_RDWR | O_TRUNC, 0666);
+            if (fd_bloque < 0) {
+                log_error(logger, "Error creando bloque %s: %s", bloque_path, strerror(errno));
+                abort();
+            }
+
+            // Asegura que el bloque tenga el tamaño correcto (relleno con ceros)
+            ftruncate(fd_bloque, block_size);
+            close(fd_bloque);
+        }
+
         sprintf(path, "%s/files", punto_montaje);
         mkdir(path, 0777);
+
+        // Crear archivo de índices de hashes
+        sprintf(path, "%s/blocks_hash_index.config", punto_montaje);
+        int fd_index = open(path, O_CREAT | O_RDWR | O_TRUNC, 0666);
+        if (fd_index < 0) {
+            log_error(logger, "## Error creando blocks_hash_index.config: %s", strerror(errno));
+            abort();
+        }
+        close(fd_index);
+        log_debug(logger, "## Archivo blocks_hash_index.config inicializado vacío");
 
         // Inicializar bitmap
         sprintf(path, "%s/bitmap.bin", punto_montaje);
@@ -242,7 +267,29 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         msync(*bitmap_ptr, bitmap_bytes, MS_SYNC);
         close(fd_bitmap);
 
-        // Resto de la inicialización...
+        // Crear el initial_file con el Tag BASE
+        sprintf(path, "%s/files/initial_file", punto_montaje);
+        mkdir(path, 0777);
+        sprintf(path, "%s/files/initial_file/BASE", punto_montaje);
+        mkdir(path, 0777);
+        sprintf(path, "%s/files/initial_file/BASE/logical_blocks", punto_montaje);
+        mkdir(path, 0777);
+
+        // Crear hard link al bloque físico 0
+        char path_block[512];
+        sprintf(path_block, "%s/physical_blocks/block0000.dat", punto_montaje);
+        char path_link[512];
+        sprintf(path_link, "%s/files/initial_file/BASE/logical_blocks/000000.dat", punto_montaje);
+        link(path_block, path_link);
+
+        // Crear metadata.config
+        sprintf(path, "%s/files/initial_file/BASE/metadata.config", punto_montaje);
+        t_config* metadata = config_create(path);
+        config_set_value(metadata, "TAMAÑO", "160");
+        config_set_value(metadata, "BLOCKS", "[17,2,5,10,8]");
+        config_set_value(metadata, "ESTADO", "WORK_IN_PROGRESS");
+        config_save(metadata);
+        config_destroy(metadata);
         
     } else {
         log_debug(logger, "## Levantando File System existente en %s", punto_montaje);

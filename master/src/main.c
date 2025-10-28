@@ -581,6 +581,16 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
 void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int id_query, char* motivo_finalizacion, t_log* logger) {
     pthread_mutex_lock(&mutex_queries);
     query->motivo_finalizacion = strdup(motivo_finalizacion);
+    query->estado = EXIT;
+    pthread_mutex_lock(&mutex_clientes);
+    t_cliente* worker = buscar_cliente_por_worker(lista_clientes, id_worker);
+    pthread_mutex_unlock(&mutex_clientes);
+    int conexion_worker = worker->conexion;
+    if (worker) {
+        pthread_mutex_lock(&mutex_workers);
+        ((t_worker*) worker->info)->id_query = -1;
+        pthread_mutex_unlock(&mutex_workers);
+    }
     avisar_finalizacion_query(lista_clientes, query);
     pthread_mutex_unlock(&mutex_queries);
     if (!string_equals_ignore_case(motivo_finalizacion, "EXITO")) {
@@ -588,8 +598,8 @@ void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int 
         sem_post(&sem_workers_libres);
     }
     else {
-        pthread_mutex_unlock(&mutex_queries);
         log_info(logger, "## Se terminó la Query %d en el Worker %d", id_query, id_worker);
+        enviar_int(conexion_worker, FIN_QUERY_SIN_DESALOJO);
         sem_post(&sem_workers_libres);
     }
 }
