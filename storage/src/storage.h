@@ -10,6 +10,11 @@
 
 #include "../../utils/src/utils/utils.h"
 
+typedef enum {
+    WORK_IN_PROGRESS,
+    COMMITTED
+} t_estado_file;
+
 typedef struct {
     int conexion;
     t_log* logger;

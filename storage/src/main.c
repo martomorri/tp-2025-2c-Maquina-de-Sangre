@@ -141,56 +141,97 @@ void atender_worker(void* arg)
             break;
         }
 
-        switch ((t_operacion) cod_op) {
-            case CREAR_ARCHIVO:
-                log_debug(logger, "Worker %d solicita CREAR_ARCHIVO", id_worker);
-                // TODO: lógica crear archivo
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
+        if (cod_op == PAQUETE) {
+            t_list* paquete = recibir_paquete(conexion_cliente);
+            t_operacion operacion = *(t_operacion*) list_get(paquete, 0);
 
-            case TRUNCAR_ARCHIVO:
-                log_debug(logger, "Worker %d solicita TRUNCAR_ARCHIVO", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            case ELIMINAR_ARCHIVO:
-                log_debug(logger, "Worker %d solicita ELIMINAR_ARCHIVO", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            case CREAR_TAG:
-                log_debug(logger, "Worker %d solicita CREAR_TAG", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            case COMMIT_TAG:
-                log_debug(logger, "Worker %d solicita COMMIT_TAG", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            case ESCRIBIR_BLOQUE:
-                log_debug(logger, "Worker %d solicita ESCRIBIR_BLOQUE", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            case LEER_BLOQUE:
-                log_debug(logger, "Worker %d solicita LEER_BLOQUE", id_worker);
-                // TODO
-                enviar_int(conexion_cliente, RESPUESTA_OK);
-                break;
-
-            default:
-                log_warning(logger, "Worker %d envió operación desconocida (%d)", id_worker, cod_op);
-                break;
+            switch (operacion) {
+                case CREAR_ARCHIVO:
+                    log_debug(logger, "## Worker %d solicita CREAR_ARCHIVO", id_worker);
+                    char* nombre_file = list_get(paquete, 1);
+                    char* nombre_tag  = list_get(paquete, 2);
+                    int tamaño = *(int*) list_get(paquete, 3);
+                    crear_file_tag(conexion_cliente, logger, nombre_file, nombre_tag, tamaño);
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case TRUNCAR_ARCHIVO:
+                    log_debug(logger, "## Worker %d solicita TRUNCAR_ARCHIVO", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case ELIMINAR_ARCHIVO:
+                    log_debug(logger, "## Worker %d solicita ELIMINAR_ARCHIVO", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case CREAR_TAG:
+                    log_debug(logger, "## Worker %d solicita CREAR_TAG", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case COMMIT_TAG:
+                    log_debug(logger, "## Worker %d solicita COMMIT_TAG", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case ESCRIBIR_BLOQUE:
+                    log_debug(logger, "## Worker %d solicita ESCRIBIR_BLOQUE", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                case LEER_BLOQUE:
+                    log_debug(logger, "## Worker %d solicita LEER_BLOQUE", id_worker);
+                    // TODO
+                    enviar_int(conexion_cliente, RESPUESTA_OK);
+                    break;
+    
+                default:
+                    log_warning(logger, "## Worker %d envió operación desconocida (%d)", id_worker, cod_op);
+                    break;
+            }
+            // Liberar paquete recibido
+            list_destroy_and_destroy_elements(paquete, free);
         }
-    }
 
-    free(parametros);
+    }
+}
+
+void crear_file_tag(int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* nombre_tag, int tamaño) {
+    // Crear estructura de carpetas
+    char path[512];
+
+    // /files/<nombre_file>
+    sprintf(path, "%s/files/%s", punto_montaje_global, nombre_file);
+    mkdir(path, 0777);
+
+    // /files/<nombre_file>/<nombre_tag>
+    sprintf(path, "%s/files/%s/%s", punto_montaje_global, nombre_file, nombre_tag);
+    mkdir(path, 0777);
+
+    // /files/<nombre_file>/<nombre_tag>/logical_blocks
+    sprintf(path, "%s/files/%s/%s/logical_blocks", punto_montaje_global, nombre_file, nombre_tag);
+    mkdir(path, 0777);
+
+    // Crear metadata.config
+    sprintf(path, "%s/files/%s/%s/metadata.config", punto_montaje_global, nombre_file, nombre_tag);
+    t_config* metadata = config_create(path);
+
+    config_set_value(metadata, "TAMAÑO", string_itoa(tamaño));
+    config_set_value(metadata, "BLOCKS", "[]");
+    config_set_value(metadata, "ESTADO", "WORK_IN_PROGRESS");
+    config_save(metadata);
+    config_destroy(metadata);
+
+    log_info(logger, "## %d - File Creado %s:%s", nombre_file, nombre_tag);
+
+    free(nombre_file);
+    free(nombre_tag);
 }
 
 void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block_size, t_bitarray** bitmap, void** bitmap_ptr, t_log* logger)
