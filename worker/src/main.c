@@ -81,7 +81,7 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&mutex_flag_desalojo, NULL);
     pthread_t hilo_desalojo;
 
-    t_info_desalojo* info_desalojo = malloc(sizeof(t_info_desalojo));
+    t_info_desalojo* info_desalojo = malloc(sizeof(t_info_desalojo)); // Creen la estructura t_info_desalojo en worker.h o usen la que ya tienen
     info_desalojo->flag = 0;
     info_desalojo->conexion = conexion_master;
     info_desalojo->logger = logger;
@@ -166,7 +166,7 @@ char* combinar_path_query(char* path_queries, char* path_query){
 t_list* parsear_query(char* full_path_query){
     FILE* query = fopen(full_path_query, "r");
     if (!query) {
-        perror("Error abriendo archivo de query");
+        perror("Error abriendo archivo de query"); // Traten de usar el logger para todo, asi esta todo unificado
         return NULL;
     }
 
@@ -196,7 +196,7 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
     char* espacio;
     char* copia;
 
-    int hay_desalojo;
+    int hay_desalojo; // Aca podes poner 'int* flag_desalojo' y usarlo directo (ojo que no esta creada)
 
 
     while (program_counter < cant_instrucciones) {
@@ -258,7 +258,7 @@ int ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion
     switch (instruccion) {
         case CREAR_ARCHIVO:
             instruccion_create(parametros, conexion_storage);
-            debe_esperar = 1;
+            debe_esperar = 1; // Tal vez no se necesite mas, ya que Storage responde cuando termina
             break;
 
         case TRUNCAR_ARCHIVO:
@@ -298,8 +298,7 @@ int ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion
     return debe_esperar;
 }
 
-// ver que onda con los estados de una query. pueden estar mal???
-// en caso de que si, pasar el estado de ejecucion de la query
+// Agregar manejo de errores de storage
 
 void instruccion_create(char* parametros, int conexion_storage){
     t_operacion operacion = CREAR_ARCHIVO; 
@@ -346,12 +345,13 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
             agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
             
         }
+        // Faltaria controlar que el tamaño sea multiplo del block size
         else {
             tamanio = atoi(parametro);
             if(contador_parametros == 2 && tamanio % block_size_storage == 0){
                 agregar_a_paquete(paquete, &tamanio, sizeof(int));
             } else if(contador_parametros != 2){
-                agregar_a_paquete(paquete, parametro, strlen(parametro)+1);
+                agregar_a_paquete(paquete, parametro, strlen(parametro)+1); // Que me mandas aca?
             }
         }
     }
@@ -379,6 +379,7 @@ void instruccion_delete(char* parametros, int conexion_storage) {
     free(nombre_file);
 }
 
+// Corregir: me tienen que mandar el tag origen y destino (en ese orden), no solamente el destino, sino no se cual copiar
 void instruccion_tag(char* parametros, int conexion_storage) {
     t_operacion operacion = CREAR_TAG;
     int contador_parametros = 0;
@@ -398,7 +399,7 @@ void instruccion_tag(char* parametros, int conexion_storage) {
         nombre_file = strdup(parametros);
         tag = dos_puntos + 1;
         agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
-        agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+        agregar_a_paquete(paquete, tag, strlen(tag)+1);
     }
     enviar_paquete(paquete, conexion_storage);
     eliminar_paquete(paquete);
