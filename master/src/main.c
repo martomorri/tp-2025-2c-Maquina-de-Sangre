@@ -548,12 +548,20 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                         finalizar_query(lista_clientes, query, worker->id_worker, id_query, "EXITO", logger);
                         break;
                     
-                    case ERROR_FILETAG_INEXISTENTE:
-                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE/TAG INEXISTENTE", logger);
+                    case ERROR_FILE_INEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE INEXISTENTE", logger);
                         break;
 
-                    case ERROR_FILETAG_PREEXISTENTE:
-                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE/TAG PREEXISTENTE", logger);
+                    case ERROR_TAG_INEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR TAG INEXISTENTE", logger);
+                        break;
+
+                    case ERROR_FILE_PREEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR FILE PREEXISTENTE", logger);
+                        break;
+
+                    case ERROR_TAG_PREEXISTENTE:
+                        finalizar_query(lista_clientes, query, worker->id_worker, id_query, "ERROR TAG PREEXISTENTE", logger);
                         break;
 
                     case ERROR_ESPACIO_INSUFICIENTE:
