@@ -188,7 +188,7 @@ t_list* parsear_query(char* full_path_query){
 void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query, int program_counter) {
     int cant_instrucciones = list_size(query_parseada);
     int debe_esperar = 0;
-    int ok = 1;
+    t_respuesta_operacion respuesta_operacion;
 
     char* instruccion_completa;
     char* instruccion;
@@ -232,15 +232,20 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
 
             log_debug(logger, "## Query %d: FETCH - Program Counter: %d - %s", *id_query, program_counter, instruccion);
 
-            t_operacion operacion = obtener_operacion_enum(instruccion);
+            t_respuesta_operacion operacion = obtener_operacion_enum(instruccion);
             debe_esperar = ejecutar_instruccion(operacion, parametros, conexion_storage, conexion_master, block_size_storage);
 
             log_debug(logger, "## Query %d: - Instrucción realizada: %s", *id_query, instruccion);
 
             if (debe_esperar) {
-                ok = esperar_respuesta_storage(conexion_storage);
-                if (!ok) {
+                respuesta_operacion = esperar_respuesta_storage(conexion_storage);
+                if (respuesta_operacion != OPERACION_OK) {
                     printf("Error al ejecutar instrucción %d\n", program_counter);
+                    t_paquete* paquete = crear_paquete();
+                    agregar_a_paquete(paquete, id_query, sizeof(int));
+                    agregar_a_paquete(paquete, respuesta_operacion, sizeof(t_respuesta_operacion));
+                    enviar_paquete(paquete, conexion_master);
+                    eliminar_paquete(paquete);
                     free(copia);
                     break;
                 }
@@ -345,7 +350,6 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
             agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
             
         }
-        // Faltaria controlar que el tamaño sea multiplo del block size
         else {
             tamanio = atoi(parametro);
             if(contador_parametros == 2 && tamanio % block_size_storage == 0){
@@ -426,14 +430,10 @@ void instruccion_commit(char* parametros, int conexion_storage) {
     free(nombre_file);
 }
 
-int esperar_respuesta_storage(int conexion_storage) {
+t_respuesta_operacion esperar_respuesta_storage(int conexion_storage) {
 
     int cod_op = recibir_operacion(conexion_storage);
-
-    int respuesta_de_instruccion = 2;
-    while(respuesta_de_instruccion == 2) {
-        respuesta_de_instruccion = recibir_int(conexion_storage);
-    }
+    t_respuesta_operacion respuesta_de_instruccion = recibir_int(conexion_storage);
     return respuesta_de_instruccion;
 }
 
