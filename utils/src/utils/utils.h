@@ -47,8 +47,7 @@ typedef enum {
     MENSAJE_LECTURA,
     DESALOJAR_QUERY,
     FLUSH,
-    FIN_QUERY_SIN_DESALOJO,
-    OPERACION_OK
+    FIN_QUERY_SIN_DESALOJO
 } t_operacion;
 
 typedef enum {
@@ -58,8 +57,9 @@ typedef enum {
     ERROR_TAG_PREEXISTENTE,
     ERROR_ESPACIO_INSUFICIENTE,
     ERROR_ESCRITURA_NO_PERMITIDA,
-    ERROR_OPERACION_FUERA_LIMITE
-} t_error;
+    ERROR_OPERACION_FUERA_LIMITE,
+    OPERACION_OK = 200
+} t_respuesta_operacion;
 
 typedef struct {
     int id;
