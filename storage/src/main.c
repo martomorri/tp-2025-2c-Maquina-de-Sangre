@@ -285,11 +285,20 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
     char path[512];
     sprintf(path, "%s/files/%s/%s", punto_montaje_global, nombre_file, nombre_tag);
 
-    // Validar existencia del File:Tag
+    // Validar que el file exista
+    sprintf(path, "%s/files/%s", punto_montaje_global, nombre_file);
     if (access(path, F_OK) != 0) {
         pthread_mutex_unlock(&mutex_fs);
-        log_error(logger, "## Error al truncar %s:%s - File o Tag inexistente", nombre_file, nombre_tag);
+        log_error(logger, "## Error: File %s inexistente", nombre_file);
         return ERROR_FILE_INEXISTENTE;
+    }
+
+    // Validar que el tag exista
+    sprintf(path, "%s/files/%s/%s", punto_montaje_global, nombre_file, nombre_tag);
+    if (access(path, F_OK) != 0) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error: Tag %s:%s inexistente", nombre_file, nombre_tag);
+        return ERROR_TAG_INEXISTENTE;
     }
 
     // Abrir metadata.config
@@ -310,7 +319,7 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
               nombre_file, nombre_tag, tamaño_actual, nuevo_tamaño,
               bloques_actuales, bloques_necesarios);
 
-    // --- AGRANDAR: agregar hardlinks al bloque 0 ---
+    // AGRANDAR: agregar hardlinks al bloque 0
     if (bloques_necesarios > bloques_actuales) {
         for (int i = bloques_actuales; i < bloques_necesarios; i++) {
             char path_block[512];
@@ -321,7 +330,7 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
                     punto_montaje_global, nombre_file, nombre_tag, i);
 
             if (link(path_block, path_link) == -1) {
-                log_error(logger, "## Error creando link lógico %s -> %s: %s",
+                log_error(logger, "## Error creando hard link %s -> %s: %s",
                           path_link, path_block, strerror(errno));
                 config_destroy(metadata);
                 pthread_mutex_unlock(&mutex_fs);
@@ -335,7 +344,7 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
         }
     }
 
-    // --- ACHICAR: eliminar hardlinks sobrantes ---
+    // ACHICAR: eliminar hardlinks sobrantes
     if (bloques_necesarios < bloques_actuales) {
         for (int i = bloques_actuales - 1; i >= bloques_necesarios; i--) {
             char path_logical[512];
@@ -456,7 +465,122 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     pthread_mutex_unlock(&mutex_fs);
 
     log_info(logger, "## %d - Tag creado %s:%s", id_query, nombre_file, tag_destino);
-    enviar_int(OPERACION_OK, conexion_cliente);
+    return OPERACION_OK;
+}
+
+int commit_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* nombre_tag) {
+    // TODO
+    log_info(logger, "## %d - Commit realizado %s:%s", id_query, nombre_file, nombre_tag);
+    return OPERACION_OK;
+}
+
+int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, int block_size, char* nombre_file, char* nombre_tag, int nro_bloque, char* datos) {
+    char path[512];
+    
+    if (strlen(datos)+1 > block_size) return ERROR_OPERACION_FUERA_LIMITE;
+
+    pthread_mutex_lock(&mutex_fs);
+
+    // Validar que el file exista
+    sprintf(path, "%s/files/%s", punto_montaje_global, nombre_file);
+    if (access(path, F_OK) != 0) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error: File %s inexistente", nombre_file);
+        return ERROR_FILE_INEXISTENTE;
+    }
+
+    // Validar que el tag exista
+    sprintf(path, "%s/files/%s/%s", punto_montaje_global, nombre_file, nombre_tag);
+    if (access(path, F_OK) != 0) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error: Tag %s:%s inexistente", nombre_file, nombre_tag);
+        return ERROR_TAG_INEXISTENTE;
+    }
+
+    sprintf(path, "%s/files/%s/%s/metadata.config", punto_montaje_global, nombre_file, nombre_tag);
+    t_config* metadata = config_create(path);
+    if (!metadata) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error abriendo metadata de %s:%s", nombre_file, nombre_tag);
+        return -1;
+    }
+
+    if (string_equals_ignore_case(config_get_string_value(metadata, "ESTADO"), "COMMITED") == 0) {
+        config_destroy(metadata);
+        pthread_mutex_unlock(&mutex_fs);
+        return ERROR_ESCRITURA_NO_PERMITIDA;
+    }
+
+    char path_bloque[512];
+    sprintf(path, "%s/files/%s/%s/logical_blocks/%06d.dat",
+            punto_montaje_global, nombre_file, nombre_tag, nro_bloque);
+
+    FILE* f = fopen(path_bloque, "r+b");
+    if (!f) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error abriendo bloque físico %d: %s", nro_bloque, strerror(errno));
+        return ERROR_FILE_INEXISTENTE;
+    }
+
+    // Sobrescribe desde el inicio
+    fseek(f, 0, SEEK_SET);
+    size_t escritos = fwrite(datos, 1, strlen(datos)+1, f);
+    fclose(f);
+
+    pthread_mutex_unlock(&mutex_fs);
+
+    if (escritos != strlen(datos)+1) {
+        log_error(logger, "## Error escribiendo bloque físico %d: solo se escribieron %zu bytes", nro_bloque, escritos);
+        return -1;
+    }
+
+    log_info(logger, "## %d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d", id_query, nombre_file, nombre_tag, nro_bloque);
+    return OPERACION_OK;
+}
+
+int leer_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* nombre_tag, int block_size, int nro_bloque, char* contenido) {
+    char path[512];
+
+    pthread_mutex_lock(&mutex_fs);
+
+    // Validar que el file exista
+    sprintf(path, "%s/files/%s", punto_montaje_global, nombre_file);
+    if (access(path, F_OK) != 0) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error: File %s inexistente", nombre_file);
+        return ERROR_FILE_INEXISTENTE;
+    }
+
+    // Validar que el tag exista
+    sprintf(path, "%s/files/%s/%s", punto_montaje_global, nombre_file, nombre_tag);
+    if (access(path, F_OK) != 0) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error: Tag %s:%s inexistente", nombre_file, nombre_tag);
+        return ERROR_TAG_INEXISTENTE;
+    }
+
+    sprintf(path, "%s/files/%s/%s/logical_blocks/%06d.dat",
+            punto_montaje_global, nombre_file, nombre_tag, nro_bloque);
+
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        pthread_mutex_unlock(&mutex_fs);
+        log_error(logger, "## Error abriendo bloque lógico %d de %s:%s: %s", nro_bloque, nombre_file, nombre_tag, strerror(errno));
+        return ERROR_FILE_INEXISTENTE;
+    }
+
+    // Leer datos
+    size_t leidos = fread(contenido, 1, block_size, f);
+    fclose(f);
+
+    pthread_mutex_unlock(&mutex_fs);
+
+    if (leidos == 0) {
+        log_error(logger, "## Error leyendo bloque lógico %d de %s:%s: no se leyeron datos", nro_bloque, nombre_file, nombre_tag);
+        return -1;
+    }
+
+    log_info(logger, "## %d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", id_query, nombre_file, nombre_tag, nro_bloque);
     return OPERACION_OK;
 }
 
