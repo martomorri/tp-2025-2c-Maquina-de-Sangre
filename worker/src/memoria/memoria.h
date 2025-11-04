@@ -28,11 +28,12 @@ t_tabla_paginas* obtener_tabla_paginas(char*, char*, t_list*);
 void liberar_tablas_paginas(t_list*);
 void liberar_entrada_pagina(void*);
 t_marco_pagina* obtener_marco_libre(t_marco_pagina*, int);
-t_entrada_pagina* buscar_pagina(t_tabla_paginas*, in);
-void nueva_entrada(t_tabla_paginas*);
-void cambiar_bit_sucio(t_tabla_paginas*, int);
+t_entrada_pagina* buscar_pagina(t_tabla_paginas*, int);
+char* nueva_entrada(t_tabla_paginas*, int);
+t_entrada_pagina* cambiar_bit_sucio(t_tabla_paginas*, int);
 void cambiar_bit_presencia(t_tabla_paginas*, int, int);
-
+char* leer_de_memoria(t_marco_pagina*, t_tabla_paginas*, int, int, int, int, char*, char*);
+char* pedir_pagina(char*, char*, int, int);
 
 
 #endif /* MEMORIA_H_*/
