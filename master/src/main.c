@@ -30,13 +30,10 @@ int main(int argc, char* argv[]) {
     config = iniciar_config(archivo_config);
 
 	if (config == NULL) {
-		// ¡No se pudo crear el config!
-		// Terminemos el programa
 		printf("No se pudo crear el config.\n");
 		abort();
 	}
 
-	// Usando el config creado previamente, leemos los valores del config
 	puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
 	algoritmo_planificacion = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
@@ -128,16 +125,19 @@ void* planificador(void* arg) {
 
     while (1) {
         sem_wait(&sem_ready_queries);
+        log_debug(logger, "## Planificador despierta para asignar una Query");
         sem_wait(&sem_workers_libres);
+        log_debug(logger, "## Planificador detecta Worker libre");
 
         t_query* query = NULL;
+        log_debug(logger, "## Planificador eligiendo Query a asignar según %s", algoritmo_planificacion);
         if (string_equals_ignore_case(algoritmo_planificacion, "FIFO")) {
             pthread_mutex_lock(&mutex_ready_queue);
             query = queue_pop(cola_ready_queries);
             pthread_mutex_unlock(&mutex_ready_queue);
         } else if (string_equals_ignore_case(algoritmo_planificacion, "PRIORIDADES")) {
             pthread_mutex_lock(&mutex_queries);
-            t_query* victima = chequear_victima_prioridad(lista_queries);
+            t_query* victima = chequear_victima_prioridad(lista_queries, logger);
             if (victima != NULL) {
                 pthread_mutex_lock(&mutex_clientes);
                 t_cliente* worker_victima = buscar_worker_por_id_query(lista_clientes, victima->id);
@@ -184,7 +184,7 @@ t_worker* obtener_worker_libre(t_list* lista_workers) {
     return NULL;
 }
 
-t_query* chequear_victima_prioridad(t_list* lista_queries) {
+t_query* chequear_victima_prioridad(t_list* lista_queries, t_log* logger) {
     t_query* victima = NULL;
     t_query* candidata = NULL;
 
@@ -196,6 +196,9 @@ t_query* chequear_victima_prioridad(t_list* lista_queries) {
 
         if (q->estado == EXEC && candidata && candidata->prioridad < q->prioridad) {
             victima = q;
+            log_debug(logger, "## Victima encontrada: Query %d con prioridad %d (candidata: %d con prioridad %d)",
+                      victima->id, victima->prioridad,
+                      candidata->id, candidata->prioridad);
             break;
         }
     }
@@ -318,6 +321,12 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         list_size(lista_workers));
     pthread_mutex_unlock(&mutex_workers);
 
+    pthread_mutex_lock(&mutex_queries);
+    t_list* lista_ready = list_filter(lista_queries, esta_ready);
+    log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
+    list_destroy(lista_ready);
+    pthread_mutex_unlock(&mutex_queries);
+
     char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
 
@@ -354,6 +363,12 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
                         query_recibida->id, query_recibida->prioridad, list_size(lista_workers));
         pthread_mutex_unlock(&mutex_workers);
+
+        pthread_mutex_lock(&mutex_queries);
+        t_list* lista_ready = list_filter(lista_queries, esta_ready);
+        log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
+        list_destroy(lista_ready);
+        pthread_mutex_unlock(&mutex_queries);
 
         liberar_conexion(conexion_query_control);
     } else if (status == -1) {
@@ -436,6 +451,10 @@ int asignar_id_query(t_list* lista_queries)
 void desalojar_query(t_cliente* worker, t_query* query, t_log* logger, char* motivo)
 {
     enviar_int(worker->conexion, DESALOJAR_QUERY);
+    log_debug(logger,
+        "## Enviando desalojo de la Query %d al Worker %d",
+        query->id,
+        ((t_worker*) worker->info)->id_worker);
     int cod_op = recibir_operacion(worker->conexion);
     if (cod_op == -1)
         return;
@@ -534,7 +553,7 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                         pthread_mutex_lock(&mutex_clientes);
                         t_cliente* cliente_qc = buscar_cliente_query(lista_clientes, id_query);
                         pthread_mutex_unlock(&mutex_clientes);
-                        enviar_mensaje_lectura_qc(query->archivo_query, contenido, cliente_qc->conexion);
+                        enviar_mensaje_lectura_qc(query->archivo_query, contenido, cliente_qc->conexion, logger);
                         log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control",
                                         id_query, worker->id_worker);
                     case QUERY_DESALOJADA:
@@ -599,7 +618,7 @@ void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int 
         ((t_worker*) worker->info)->id_query = -1;
         pthread_mutex_unlock(&mutex_workers);
     }
-    avisar_finalizacion_query(lista_clientes, query);
+    avisar_finalizacion_query(lista_clientes, query, logger);
     pthread_mutex_unlock(&mutex_queries);
     if (!string_equals_ignore_case(motivo_finalizacion, "EXITO")) {
         log_debug(logger, "## Se terminó la Query %d en el Worker %d con error: %s", id_query, id_worker, motivo_finalizacion);
@@ -629,7 +648,7 @@ t_cliente* buscar_cliente_query(t_list* lista_clientes, int id_query)
     return NULL;
 }
 
-void enviar_mensaje_lectura_qc(char* archivo, char* contenido, int conexion)
+void enviar_mensaje_lectura_qc(char* archivo, char* contenido, int conexion, t_log* logger)
 {
     t_paquete* paquete = crear_paquete();
 
@@ -637,6 +656,7 @@ void enviar_mensaje_lectura_qc(char* archivo, char* contenido, int conexion)
     agregar_a_paquete(paquete, contenido, strlen(contenido) + 1);
 
     enviar_paquete(paquete, conexion);
+    log_debug(logger, "## Enviando mensaje de lectura de archivo %s al Query Control: %s", archivo, contenido);
 
     eliminar_paquete(paquete);
 }
@@ -685,7 +705,7 @@ t_query* buscar_query_id(t_list* lista_queries, int id_query) {
     return resultado;
 }
 
-void avisar_finalizacion_query(t_list* lista_clientes, t_query* query)
+void avisar_finalizacion_query(t_list* lista_clientes, t_query* query, t_log* logger)
 {
     for (int i = 0; i < list_size(lista_clientes); i++) {
         t_cliente* cliente_qc = list_get(lista_clientes, i);
@@ -693,6 +713,9 @@ void avisar_finalizacion_query(t_list* lista_clientes, t_query* query)
             t_query* q_info = (t_query*) cliente_qc->info;
             if (q_info->id == query->id) {
                 enviar_mensaje(query->motivo_finalizacion, cliente_qc->conexion);
+                log_debug(logger, "## Avisando al Query Control la finalización de la Query %d: %s",
+                          query->id,
+                          query->motivo_finalizacion);
                 break;
             }
         }

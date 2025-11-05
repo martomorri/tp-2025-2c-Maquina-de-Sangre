@@ -39,7 +39,7 @@ typedef struct {
 
 void* planificador(void*);
 t_worker* obtener_worker_libre(t_list*);
-t_query* chequear_victima_prioridad(t_list*);
+t_query* chequear_victima_prioridad(t_list*, t_log*);
 void atender_cliente(void*);
 void atender_query_control(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*, int);
 void* aging_query(void*);
@@ -50,12 +50,12 @@ void desalojar_query(t_cliente*, t_query*, t_log*, char*);
 void atender_worker(int, t_list*, t_log*, t_queue*, t_list*, t_list*, t_list*, char*);
 void finalizar_query(t_list*, t_query*, int, int, char*, t_log*);
 t_cliente* buscar_cliente_query(t_list*, int);
-void enviar_mensaje_lectura_qc(char*, char*, int);
+void enviar_mensaje_lectura_qc(char*, char*, int, t_log*);
 t_cliente* buscar_cliente_por_worker(t_list*, int);
 bool esta_ready(void*);
 t_query* buscar_query_en_worker(t_list*, t_worker*);
 t_query* buscar_query_id(t_list*, int);
-void avisar_finalizacion_query(t_list*, t_query*);
+void avisar_finalizacion_query(t_list*, t_query*, t_log*);
 void enviar_query(int, t_query);
 t_query query(int, char*, int);
 void liberar_listas(t_list*, t_queue*, t_list*);
