@@ -5,13 +5,13 @@
 
 typedef struct {
     int id_marco;
-    char* data;          // Contenido del bloque (tamaño = BLOCK_SIZE)
+    char* data;
     int libre;
 } t_marco_pagina;
 
 typedef struct {
-    int numero_pagina;     // Número de página lógica en el File
-    int id_marco;        // Marco asignado (-1 si no está presente)
+    int numero_pagina;
+    int id_marco;
     int presencia;
     int sucio;
 } t_entrada_pagina;
@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
     char* nombre_file;
     char* nombre_tag;
-    t_list* paginas;       // Lista de page_table_entry_t
+    t_list* paginas;
 } t_tabla_paginas;
 
 t_marco_pagina* iniciar_memoria (int, int);
@@ -34,6 +34,6 @@ t_entrada_pagina* cambiar_bit_sucio(t_tabla_paginas*, int);
 void cambiar_bit_presencia(t_tabla_paginas*, int, int);
 char* leer_de_memoria(t_marco_pagina*, t_tabla_paginas*, int, int, int, int, char*, char*);
 char* pedir_pagina(char*, char*, int, int);
-
+void escribir_en_memoria(t_marco_pagina*, t_tabla_paginas*, char*, int, int, int, char*, char*);
 
 #endif /* MEMORIA_H_*/

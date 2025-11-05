@@ -30,8 +30,9 @@ void instruccion_tag(char*, int);
 int esperar_respuesta_storage(int);
 t_operacion obtener_operacion_enum(char*);
 void* esperar_mensaje_desalojo(void*);
-void recibir_queries(int, char*, int, int);
+void recibir_queries(int, char*, int, int, t_log, t_list*, t_marco_pagina*);
 void instruccion_read(char*, int, int, t_list*, t_marco_pagina*, int);
+instruccion_write(char*, int, t_list*, t_marco_pagina*, int);
 
 
 

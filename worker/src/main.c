@@ -566,9 +566,36 @@ void instruccion_read(char* parametros, int conexion_storage, int conexion_maste
     char* buffer = leer_de_memoria(memoria, tabla_paginas, a_leer, direccion_base, tamanio_pagina, conexion_storage, nombre_file, tag);
 
     t_paquete* paquete = crear_paquete();
-    agregar_a_paquete(paquete, MENSAJE_LECTURA, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &MENSAJE_LECTURA, sizeof(t_operacion));
     agregar_a_paquete(paquete, buffer, strlen(buffer)+1);
+    enviar_paquete(paquete, conexion_storage);
+    eliminar_paquete(paquete);
 
     free(nombre_file);
     free(tag);
+    free(buffer);
+}
+
+instruccion_write(char* parametros, int conexion_storage, t_list* tablas_paginas, t_marco_pagina* memoria, int tamanio_pagina){
+    char* token = strtok(parametros, " ");
+    char* dos_puntos = strchr(token, ':');
+
+    *dos_puntos = '\0';
+    char* nombre_file = strdup(token);
+    char* tag = strdup(dos_puntos + 1);
+
+    token = strtok(NULL, " ");
+    int direccion_base = atoi(token);
+
+    token = strtok(NULL, " ");
+
+    char* contenido = token;
+
+    t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas);
+
+    escribir_en_memoria(memoria, tabla_paginas, contenido, direccion_base, tamanio_pagina, conexion_storage, nombre_file, tag);
+
+    free(nombre_file);
+    free(tag);
+    free(buffer);
 }
