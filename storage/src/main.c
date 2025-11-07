@@ -1078,7 +1078,26 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
 
         // Crear bloques físicos
         log_debug(logger, "## Creando %d bloques físicos de tamaño %d bytes", n_bloques, block_size);
-        for (int i = 0; i < n_bloques; i++) {
+
+        // Primero creamos el bloque 0 y lo llenamos de '0's
+        char bloque0_path[1024];
+        snprintf(bloque0_path, sizeof(bloque0_path), "%s/block0000.dat", path);
+        char* bloque = malloc(block_size);
+        memset(bloque, '0', block_size); // cada byte será '0'
+
+        FILE* f = fopen(bloque0_path, "wb");
+        if (!f) {
+            perror("fopen");
+            free(bloque);
+            return;
+        }
+
+        fwrite(bloque, 1, block_size, f);
+        fclose(f);
+        log_debug(logger, "## Bloque 0 creado. Contenido: %.*s...", 16, bloque); // Muestra los primeros 16 bytes
+        free(bloque);
+
+        for (int i = 1; i < n_bloques; i++) {
             char bloque_path[1024];
             snprintf(bloque_path, sizeof(bloque_path), "%s/block%04d.dat", path, i);
             
@@ -1092,6 +1111,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
             ftruncate(fd_bloque, block_size);
             close(fd_bloque);
         }
+        log_debug(logger, "## %d bloques físicos creados en %s", n_bloques, path);
 
         snprintf(path, sizeof(path), "%s/files", punto_montaje);
         mkdir(path, 0777);
@@ -1126,7 +1146,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         }
         log_debug(logger, "## Mmap de bitmap.bin exitoso");
 
-        *bitmap = bitarray_create_with_mode(*bitmap_ptr, bitmap_bytes, LSB_FIRST);
+        *bitmap = bitarray_create(*bitmap_ptr, bitmap_bytes);
         log_debug(logger, "## Bitarray de bitmap.bin creado con %d entradas", n_bloques);
 
         // Inicializar todos los bloques como libres
