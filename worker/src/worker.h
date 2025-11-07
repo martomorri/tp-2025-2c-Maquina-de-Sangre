@@ -13,26 +13,30 @@ typedef struct {
     int* flag_desalojo;
     int conexion_master;
     t_log* logger;
+    t_list* marcos;
+    t_list* tablas_paginas;
+    int conexion_storage;
+    int tamanio_pagina;
 } t_args_desalojo;
 
 t_query_id_path handshake_master(int, t_modulo, int, t_log*);
 int handshake_storage(int, int, t_log*);
-//void esperar_respuesta_master(int, t_log*);
 char* combinar_path_query (char*, char*);
 t_list* parsear_query(char* full_path_query);
-void ejecutar_query(t_list*, int, int, int, t_log*, int*, int, t_list*, t_marco_pagina*);
-int ejecutar_instruccion(t_operacion, char*, int, int, int, t_list*, t_marco_pagina*);
+void ejecutar_query(t_list*, int, int, int, t_log*, int*, int, t_list*, t_list*, int, char*);
+int ejecutar_instruccion(t_operacion, char*, int, int, int, t_list*, t_list*, int, char*);
 void instruccion_create(char*, int);
 void instruccion_truncate(char*, int, int);
 void instruccion_delete(char*, int);
-void instruccion_commit(char*, int);
+void instruccion_commit(char*, int, t_list*, t_list*, int);
 void instruccion_tag(char*, int);
 int esperar_respuesta_storage(int);
 t_operacion obtener_operacion_enum(char*);
 void* esperar_mensaje_desalojo(void*);
-void recibir_queries(int, char*, int, int, t_log, t_list*, t_marco_pagina*);
-void instruccion_read(char*, int, int, t_list*, t_marco_pagina*, int);
-instruccion_write(char*, int, t_list*, t_marco_pagina*, int);
+void recibir_queries(int, char*, int, int, t_log, t_list*, t_list*, int, char*);
+void instruccion_read(char*, int, int, t_list*, t_list*, int, int, char*, int);
+instruccion_write(char*, int, t_list*, t_list*, int, int, char*, int );
+instruccion_flush(char*, int, t_list*, t_list*);
 
 
 

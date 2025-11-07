@@ -3,25 +3,18 @@
 
 t_marco_pagina* iniciar_memoria(int tamanio_memoria, int tamanio_bloque_storage){
     int cantidad_marcos = tamanio_memoria / tamanio_bloque_storage;
-    t_marco_pagina* memoria = malloc(cantidad_marcos * sizeof(t_marco_pagina));
+    char* memoria = malloc(tamanio_memoria);
+    t_list* marcos = list_create();
     t_marco_pagina* marco;
-    for(int i=0; i<cantidad_marcos; i++){
-        marco = list_get(memoria, i);
-        marco->id_marco = i;
-        marco->data = calloc(tamanio_bloque_storage, 1);
-        marco->libre = 1;
-        marco->sucio = 0;
-    }
-    return memoria;
-}
 
-void liberar_memoria(t_marco_pagina* memoria, int cantidad_marcos) {
-    t_marco_pagina* marco;
     for (int i = 0; i < cantidad_marcos; i++) {
-        marco = list_get(memoria, i);
-        free(marco->data);
+        marco->id_marco = i;
+        marco->inicio_marco = memoria + i * tamanio_bloque_storage;
+        marco->libre = 1;
+        list_add(marcos, marco);
     }
-    free(memoria);
+
+    return marcos;
 }
 
 t_tabla_paginas* obtener_tabla_paginas(char* file, char* tag, t_list* tablas_paginas){
@@ -48,25 +41,10 @@ t_tabla_paginas* obtener_tabla_paginas(char* file, char* tag, t_list* tablas_pag
     }
 }
 
-void liberar_tablas_paginas(t_list* tablas_paginas_global) {
-    for (int i = 0; i < list_size(tablas_paginas_global); i++) {
-        t_tabla_paginas* tabla = list_get(tablas_paginas_global, i);
-        free(tabla->nombre_file);
-        free(tabla->nombre_tag);
-        list_destroy_and_destroy_elements(tabla->paginas, liberar_entrada_pagina);
-        free(tabla);
-    }
-    list_destroy(tablas_paginas_global);
-}
-
-void liberar_entrada_pagina(void* entrada) {
-    free(entrada);
-}
-
-t_marco_pagina* obtener_marco_libre(t_marco_pagina* memoria, int cantidad_marcos) {
+t_marco_pagina* obtener_marco_libre(t_list* marcos, int cantidad_marcos) {
     t_marco_pagina* marco;
     for (int i = 0; i < cantidad_marcos; i++) {
-        marco = list_get(memoria, i);
+        marco = list_get(marcos, i);
         if (marco->libre) return &marco;
     }
     return NULL; // no hay marcos libres
@@ -76,7 +54,7 @@ t_entrada_pagina* buscar_pagina(t_tabla_paginas* tabla_paginas, int num_pag) {
     t_entrada_pagina* pagina;
     
     for(int i=0, i<list_size(tabla_paginas.paginas), i++){
-        pagina = list_get(tabla_paginas.paginas, i);
+        pagina = list_get(tabla_paginas->paginas, i);
         if(pagina->numero_pagina == num_pag){
             return pagina;
         }
@@ -92,20 +70,22 @@ t_entrada_pagina* nueva_entrada(t_tabla_paginas* tabla_paginas, int indice_nueva
         pagina->id_marco = -1;
         pagina->presencia = 0;
         pagina->sucio = 0;
+        pagina->ultima_referencia = -1;
+        pagina->uso = 0;
 
-        list_add(tabla_paginas.paginas, pagina);
+        list_add(tabla_paginas->paginas, pagina);
     }
 
     return pagina;
 }
 
-void cambiar_bit_sucio(t_tabla_paginas* tabla_paginas, int num_pag) {
+void cambiar_bit_sucio(t_tabla_paginas* tabla_paginas, int num_pag, int nuevo_estado) {
     t_entrada_pagina* pagina;
     
-    for(int i=0; i<list_size(tabla_paginas.paginas); i++){
-        pagina = list_get(tabla_paginas.paginas, i);
+    for(int i=0; i<list_size(tabla_paginas->paginas); i++){
+        pagina = list_get(tabla_paginas->paginas, i);
         if(pagina->numero_pagina == num_pag){
-            pagina->sucio = 1;
+            pagina->sucio = nuevo_estado;
         }
     }
 }
@@ -124,7 +104,7 @@ void cambiar_bit_presencia(t_tabla_paginas* tabla_paginas, int num_pag, int nuev
     }
 }
 
-char* leer_de_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas, int a_leer, int direccion_base, int tamanio_pagina, int conexion_storage, char* file, char* tag) {
+char* leer_de_memoria(t_list* marcos, t_tabla_paginas* tabla_paginas, int a_leer, int direccion_base, int tamanio_pagina, int conexion_storage, int retardo_memoria, int tamanio_memoria, char* algoritmo, t_list* tablas_paginas) {
     int num_pagina = direccion_base / tamanio_pagina;
     int desplazamiento = direccion_base % tamanio_pagina;
     int espacio_disponible = tamanio_pagina - desplazamiento;
@@ -138,20 +118,30 @@ char* leer_de_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas, i
     char* buffer_destino = malloc(a_leer + 1);
     char* puntero_escritura = buffer_destino;
 
+    t_marco_pagina* marco_cargado;
+
     while (bytes_restantes > 0) {
         pagina = buscar_pagina(tabla_paginas, num_pagina);
     
         if (pagina == NULL || !pagina->presencia) {
-            contenido = pedir_pagina(file, tag, num_pagina, conexion_storage);
+            contenido = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage);
             if (pagina == NULL)
                 pagina = nueva_entrada(tabla_paginas);
-            // aplicar algoritmo de reemplazo
+                
+            marco_cargado = obtener_marco_libre(marcos, tamanio_memoria/tamanio_pagina);
+            if(marco_cargado == NULL) {
+                reemplazar_pagina(marcos, algoritmo, tablas_paginas, contenido, conexion_storage, tamanio_pagina);
+            } else {
+                strcpy(marco_cargado->inicio_marco, contenido);
+            }
+            pagina-> presencia = 1;
         }
 
-        marco = list_get(memoria, pagina->id_marco);
+        marco = list_get(marcos, pagina->id_marco);
         bytes_a_leer = (bytes_restantes < espacio_disponible) ? bytes_restantes : espacio_disponible;
 
-        memcpy(puntero_escritura, marco->data + desplazamiento, bytes_a_leer);
+        aplicar_retardo_memoria(retardo_memoria);
+        memcpy(puntero_escritura, marco->inicio_marco + desplazamiento, bytes_a_leer);
         puntero_escritura += bytes_a_leer;
 
         bytes_restantes -= bytes_a_leer;
@@ -165,9 +155,7 @@ char* leer_de_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas, i
     return buffer_destino;
 }
 
-
-
-void escribir_en_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas, char* contenido_a_escribir, int direccion_base, int tamanio_pagina, int conexion_storage, char* file, char* tag) {
+void escribir_en_memoria(t_list* marcos, t_tabla_paginas* tabla_paginas, char* contenido_a_escribir, int direccion_base, int tamanio_pagina, int conexion_storage, int retardo_memoria, int tamanio_memoria, char* algoritmo, t_list* tablas_paginas) {
     int num_pagina = direccion_base / tamanio_pagina;
     int desplazamiento = direccion_base % tamanio_pagina;
     int espacio_disponible = tamanio_pagina - desplazamiento;
@@ -176,29 +164,34 @@ void escribir_en_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas
     char* contenido = NULL;
     int bytes_restantes = strlen(contenido_a_escribir);
 
+    t_marco_pagina* marco_cargado;
+
     while (bytes_restantes > 0) {
         t_entrada_pagina* pagina = buscar_pagina(tabla_paginas, num_pagina);
 
         if (pagina == NULL || !pagina->presencia) {
-            contenido = pedir_pagina(file, tag, num_pagina, conexion_storage);
+            contenido = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage);
+            if (pagina == NULL) pagina = nueva_entrada(tabla_paginas);
+                
+            marco_cargado = obtener_marco_libre(marcos, tamanio_memoria/tamanio_pagina);
 
-            if (pagina == NULL) {
-                pagina = nueva_entrada(tabla_paginas, num_pagina);
+            if(marco_cargado == NULL) {
+                reemplazar_pagina(marcos, algoritmo, tablas_paginas, contenido, conexion_storage, tamanio_pagina);
+            } else {
+                strcpy(marco_cargado->inicio_marco, contenido);
             }
-
-            // aplicar_algoritmo_reemplazo(...);
-
-            pagina->presencia = 1;
+            pagina-> presencia = 1;
         }
 
-        t_marco_pagina* marco = list_get(memoria, pagina->id_marco);
+        t_marco_pagina* marco = list_get(marcos, pagina->id_marco);
 
         int bytes_a_escribir = (bytes_restantes < espacio_disponible)? bytes_restantes : espacio_disponible;
-
-        memcpy(marco->data + desplazamiento, buffer, bytes_a_escribir);
+        aplicar_retardo_memoria(retardo_memoria);
+        memcpy(marco->inicio_marco + desplazamiento, buffer, bytes_a_escribir);
 
         if(bytes_restantes < espacio_disponible){
-            memcpy(marco->data + desplazamiento + bytes_a_escribir, '\0', 1);
+            
+            memcpy(marco->inicio_marco + desplazamiento + bytes_a_escribir, '\0', 1);
         }
 
         cambiar_bit_sucio(tabla_paginas, num_pagina, 1);
@@ -212,8 +205,6 @@ void escribir_en_memoria(t_marco_pagina* memoria, t_tabla_paginas* tabla_paginas
     }
 
 }
-
-
 
 char* pedir_pagina(char* file, char* tag, int num_pagina_solicitada, int conexion_storage) {
     t_paquete* paquete = crear_paquete();
@@ -231,3 +222,91 @@ char* pedir_pagina(char* file, char* tag, int num_pagina_solicitada, int conexio
     return contenido;
 }
 
+void flushear_filetag(t_list* marcos, t_tabla_paginas* tabla_paginas, int conexion_storage, int tamanio_pagina) {
+    t_entrada_pagina* pagina;
+    t_marco_pagina* marco;
+    t_paquete paquete;
+
+    for(int i=0; i<tabla_paginas->paginas; i++){
+        pagina = list_get(tabla_paginas->paginas, i);
+        marco = list_get(marcos, pagina->id_marco);
+        if(pagina->sucio){
+            paquete = crear_paquete();
+            agregar_a_paquete(paquete, &ESCRIBIR_BLOQUE, sizeof(t_operacion));
+            agregar_a_paquete(paquete, tabla_paginas->nombre_file, strlen(tabla_paginas->nombre_file)+1);
+            agregar_a_paquete(paquete, tabla_paginas->nombre_tag, strlen(tabla_paginas->nombre_tag)+1);
+            agregar_a_paquete(paquete, &pagina->numero_pagina, sizeof(int));
+            agregar_a_paquete(paquete, marco->inicio_marco, tamanio_pagina);
+            enviar_paquete(paquete, conexion_storage);
+            eliminar_paquete(paquete);
+            cambiar_bit_sucio(tabla_paginas, i, 0);
+        }
+    }
+
+}
+
+void aplicar_retardo_memoria(int retardo_memoria_ms) {
+    usleep(retardo_memoria_ms * 1000); // para pasarlo a microsegundos
+}
+
+void reemplazar_pagina(t_list* marcos, char* algoritmo, t_list* tablas_paginas, char* contenido, int conexion_storage, int tamanio_pagina) { 
+    if (string_equals_ignore_case(algoritmo, "lru")){
+        aplicar_lru(marcos, tablas_paginas, contenido, conexion_storage, tamanio_pagina);
+    } else if (string_equals_ignore_case(algoritmo, "clock-m")){
+        aplicar_clock_m(marcos, tablas_paginas, contenido, conexion_storage);
+    } else {
+        // algoritmo de reemplazo invalido
+    }
+}
+
+void aplicar_lru(t_list* marcos, t_list* tablas_paginas, char* contenido, int conexion_storage, int tamanio_pagina) {
+    t_entrada_pagina* pagina_a_reemplazar;
+    t_tabla_paginas* tabla_a_reemplazar;
+    int id_marco_a_reemplazar = -1;
+
+    t_marco_pagina* marco;
+    t_entrada_pagina* pagina;
+    t_tabla_paginas* tabla_paginas;
+    t_paquete paquete;
+
+    for(int i = 0; i < list_size(tablas_paginas); i++) {
+        tabla_paginas = list_get(tablas_paginas, i);
+
+        for(int j=0; j< list_size(tabla_paginas->paginas); j++) {
+            pagina = list_get(tabla_paginas->paginas, j);
+
+            if(pagina->presencia && pagina->ultima_referencia > pagina_a_reemplazar->ultima_referencia){
+                pagina_a_reemplazar = pagina;
+                tabla_a_reemplazar = tabla_paginas;
+            }
+        }
+    }
+
+    // 
+
+    id_marco_a_reemplazar = pagina_a_reemplazar->id_marco;
+
+    pagina_a_reemplazar->presencia = 0;
+    pagina_a_reemplazar->id_marco = -1;
+    pagina_a_reemplazar-> ultima_referencia = -1;
+    pagina_a_reemplazar-> uso = 0;
+
+    marco = list_get(marcos, pagina_a_reemplazar->id_marco);
+    
+    if(pagina_a_reemplazar->sucio) {
+        paquete = crear_paquete();
+        agregar_a_paquete(paquete, &ESCRIBIR_BLOQUE, sizeof(t_operacion));
+        agregar_a_paquete(paquete, tabla_a_reemplazar->nombre_file, strlen(tabla_a_reemplazar->nombre_file)+1);
+        agregar_a_paquete(paquete, tabla_a_reemplazar->nombre_tag, strlen(tabla_a_reemplazar->nombre_tag)+1);
+        agregar_a_paquete(paquete, &pagina->numero_pagina, sizeof(int));
+        agregar_a_paquete(paquete, marco->inicio_marco, tamanio_pagina);
+        enviar_paquete(paquete, conexion_storage);
+        eliminar_paquete(paquete);
+    }
+
+    strcpy(marco->inicio_marco, contenido);
+}
+
+void aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, char* contenido, int conexion_storage) {
+
+}
