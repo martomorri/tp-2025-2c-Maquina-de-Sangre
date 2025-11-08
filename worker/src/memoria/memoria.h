@@ -24,7 +24,17 @@ typedef struct {
     t_list* paginas;
 } t_tabla_paginas;
 
-t_marco_pagina* iniciar_memoria (int, int);
+typedef struct {
+    int indice_tabla;
+    int numero_pagina;
+} t_puntero;
+
+typedef struct {
+    char* buffer;
+    int direccion_fisica;
+} t_buffer_direc;
+
+t_list* iniciar_memoria (int, int);
 t_tabla_paginas* obtener_tabla_paginas(char*, char*, t_list*);
 void liberar_tablas_paginas(t_list*);
 t_tabla_paginas* obtener_tabla_paginas(char*, char*, t_list*);
@@ -32,13 +42,15 @@ t_entrada_pagina* buscar_pagina(t_tabla_paginas*, int);
 char* nueva_entrada(t_tabla_paginas*, int);
 t_entrada_pagina* cambiar_bit_sucio(t_tabla_paginas*, int, int);
 void cambiar_bit_presencia(t_tabla_paginas*, int, int);
-char* leer_de_memoria(t_list*, t_tabla_paginas*, int, int, int, int, int, int, char*, t_list*);
+t_buffer_direc* leer_de_memoria(t_list*, t_tabla_paginas*, int, int, int, int, int, int, char*, t_list*, t_puntero*);
 char* pedir_pagina(char*, char*, int, int);
-void escribir_en_memoria(t_list*, t_tabla_paginas*, char*, int, int, int, int, int, char*, t_list*);
+int escribir_en_memoria(t_list*, t_tabla_paginas*, char*, int, int, int, int, int, char*, t_list*, t_puntero*);
 void flushear_filetag(t_list*, t_tabla_paginas*, int, int);
 void aplicar_retardo_memoria(int);
-void reemplazar_pagina(t_list*, char*, t_list*, char*, int, int);
+void reemplazar_pagina(t_list*, char*, t_list*, char*, int, int, t_puntero*);
 void aplicar_lru(t_list*, t_list*, char*, int, int);
-void aplicar_clock_m(t_list*, t_list*, char*, int);
-
+void aplicar_clock_m(t_list*, t_list*, char*, int, t_puntero*, int);
+void mover_puntero(t_list*, t_puntero*);
+void actualizar_lru (t_list*, t_entrada_pagina*);
+void actualizar_clock_m(t_entrada_pagina*);
 #endif /* MEMORIA_H_*/
