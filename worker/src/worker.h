@@ -3,9 +3,10 @@
 
 #include <stdbool.h>
 #include "../../utils/src/utils/utils.h"
+#include "memoria/memoria.h"
 
 extern pthread_mutex_t mutex_flag_desalojo;
-extern int flag_desalojo;
+extern int* flag_desalojo;
 typedef struct {
     int* id;
     int* program_counter;
@@ -20,6 +21,7 @@ typedef struct {
     t_list* tablas_paginas;
     int conexion_storage;
     int tamanio_pagina;
+    int query_id;
 } t_args_desalojo;
 
 t_query_id_path handshake_master(int, t_modulo, int, t_log*);
@@ -33,13 +35,13 @@ void instruccion_truncate(char*, int, int);
 void instruccion_delete(char*, int);
 void instruccion_commit(char*, int, t_list*, t_list*, int);
 void instruccion_tag(char*, int);
-int esperar_respuesta_storage(int);
+t_respuesta_operacion esperar_respuesta_storage(int);
 t_operacion obtener_operacion_enum(char*);
 void* esperar_mensaje_desalojo(void*);
-void recibir_queries(int, char*, int, int, t_log, t_list*, t_list*, int, char*, t_puntero*);
+void recibir_queries(int, char*, int, int, t_log*, t_list*, t_list*, int, char*, t_puntero*);
 void instruccion_read(char*, int, int, t_list*, t_list*, int, int, char*, int, t_puntero*, t_log*, int);
-instruccion_write(char*, int, t_list*, t_list*, int, int, char*, int, t_puntero*, t_log*, int);
-instruccion_flush(char*, int, t_list*, t_list*);
+void instruccion_write(char*, int, t_list*, t_list*, int, int, char*, int, t_puntero*, t_log*, int);
+void instruccion_flush(char*, int, t_list*, t_list*);
 
 
 

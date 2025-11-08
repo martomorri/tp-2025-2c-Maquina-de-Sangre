@@ -81,20 +81,21 @@ int main(int argc, char* argv[]) {
     pthread_t hilo_desalojo;
 
     t_args_desalojo* info_desalojo = malloc(sizeof(t_args_desalojo));
-    info_desalojo->flag = 0;
-    info_desalojo->conexion = conexion_master;
+    info_desalojo->flag_desalojo = 0;
+    info_desalojo->conexion_master = conexion_master;
     info_desalojo->logger = logger;
     info_desalojo->marcos = marcos;
     info_desalojo->conexion_storage = conexion_storage;
     info_desalojo->tablas_paginas = tablas_paginas;
     info_desalojo->tamanio_pagina = block_size_storage;
+    info_desalojo->query_id = *query_id_path.id;
 
     pthread_create(&hilo_desalojo, NULL, esperar_mensaje_desalojo, info_desalojo);
     pthread_detach(hilo_desalojo);
 
     
     
-    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id, query_id_path.program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero);
+    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, query_id_path.id, *query_id_path.program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero);
 
 
     free(query_id_path.id);
@@ -252,7 +253,7 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
                     printf("Error al ejecutar instrucción %d\n", program_counter);
                     t_paquete* paquete = crear_paquete();
                     agregar_a_paquete(paquete, id_query, sizeof(int));
-                    agregar_a_paquete(paquete, respuesta_operacion, sizeof(t_respuesta_operacion));
+                    agregar_a_paquete(paquete, &respuesta_operacion, sizeof(t_respuesta_operacion));
                     enviar_paquete(paquete, conexion_master);
                     eliminar_paquete(paquete);
                     free(copia);
@@ -299,7 +300,7 @@ int ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion
             break;
 
         case FLUSH:
-            instruccion_flush(parametros, conexion_storage, tablas_paginas, marcos, block_size_storage);
+            instruccion_flush(parametros, conexion_storage, tablas_paginas, marcos);
             break;
 
         case ELIMINAR_ARCHIVO:
@@ -487,16 +488,17 @@ void* esperar_mensaje_desalojo(void* arg) {
     t_list* tablas_paginas = args -> tablas_paginas;
     int conexion_storage = args -> conexion_storage;
     int tamanio_pagina = args -> tamanio_pagina;
+    int query_id = args -> query_id;
     int cod_op = recibir_operacion(conexion_master);
     t_tabla_paginas* tabla_paginas;
     switch (cod_op) {
         case MENSAJE:
-            t_operacion op = recibir_int(*conexion_master);
+            t_operacion op = recibir_int(conexion_master);
             if (op == DESALOJAR_QUERY) {
                 
                 for(int i=0; i< list_size(tablas_paginas); i++) {
                     tabla_paginas = list_get(tablas_paginas, i);
-                    flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina);
+                    flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, query_id);
                 }
 
                 pthread_mutex_lock(&mutex_flag_desalojo);
@@ -517,7 +519,7 @@ void* esperar_mensaje_desalojo(void* arg) {
     return NULL;
 }
 
-void recibir_queries(int conexion, char* path_queries, int conexion_storage, int tamanio_bloque, t_log logger, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero){
+void recibir_queries(int conexion, char* path_queries, int conexion_storage, int tamanio_bloque, t_log* logger, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero){
 
     while(1){
         int cod_op = recibir_operacion(conexion);
@@ -540,6 +542,7 @@ void recibir_queries(int conexion, char* path_queries, int conexion_storage, int
         args_desalojo->conexion_storage = conexion_storage;
         args_desalojo->tablas_paginas = tablas_paginas;
         args_desalojo->tamanio_pagina = tamanio_bloque;
+        args_desalojo->query_id = query_id;
 
         pthread_create(&hilo_desalojo, NULL, esperar_mensaje_desalojo, args_desalojo);
         pthread_detach(hilo_desalojo);
@@ -570,21 +573,19 @@ void instruccion_read(char* parametros, int conexion_storage, int conexion_maste
 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas);
 
-    t_buffer_direc* buffer_direc = leer_de_memoria(marcos, tabla_paginas, a_leer, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero);
-    log_debug(logger, "Query %d: Acción: LEER - Dirección Física: %d- Valor: %c", query_id, buffer_direc->direccion_fisica, buffer_direc->buffer);
+    char* buffer = leer_de_memoria(marcos, tabla_paginas, a_leer, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero);
 
     t_paquete* paquete = crear_paquete();
     agregar_a_paquete(paquete, &MENSAJE_LECTURA, sizeof(t_operacion));
-    agregar_a_paquete(paquete, buffer_direc->buffer, strlen(buffer_direc->buffer)+1);
+    agregar_a_paquete(paquete, buffer, strlen(buffer)+1);
     enviar_paquete(paquete, conexion_storage);
     eliminar_paquete(paquete);
 
     free(nombre_file);
     free(tag);
-    free(buffer_direc);
 }
 
-instruccion_write(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos, int tamanio_pagina, int retardo_memoria, char* algoritmo, int tamanio_memoria, t_puntero* puntero, t_log* logger, int query_id){
+void instruccion_write(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos, int tamanio_pagina, int retardo_memoria, char* algoritmo, int tamanio_memoria, t_puntero* puntero, t_log* logger, int query_id){
     char* token = strtok(parametros, " ");
     char* dos_puntos = strchr(token, ':');
 
@@ -601,13 +602,12 @@ instruccion_write(char* parametros, int conexion_storage, t_list* tablas_paginas
 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas);
 
-    int direccion_fisica = escribir_en_memoria(marcos, tabla_paginas, contenido, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero);
-    log_debug(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d- Valor: %c", query_id, direccion_fisica, contenido);
+    escribir_en_memoria(marcos, tabla_paginas, contenido, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero);
     free(nombre_file);
     free(tag);
 }
 
-instruccion_flush(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos){
+void instruccion_flush(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos){
     char* parametro = strtok(parametros," ");
     char* nombre_file;
     char* tag;
@@ -620,7 +620,8 @@ instruccion_flush(char* parametros, int conexion_storage, t_list* tablas_paginas
 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas);
 
-    flushear_filetag(marcos, tabla_paginas, conexion_storage);
+    flushear_filetag(marcos, tabla_paginas, conexion_storage, -1);
     free(nombre_file);
     free(tag);
 }
+

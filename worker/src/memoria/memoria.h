@@ -16,6 +16,7 @@ typedef struct {
     int sucio;
     int ultima_referencia;
     int uso;
+    int query_id;
 } t_entrada_pagina;
 
 typedef struct {
@@ -33,6 +34,14 @@ typedef struct {
     char* buffer;
     int direccion_fisica;
 } t_buffer_direc;
+typedef struct {
+    int marco_liberado;
+    t_marco_pagina* marco_nuevo;
+    char* file_viejo;
+    char* tag_viejo;
+    int num_pag_vieja;
+} t_reemplazo;
+
 
 t_list* iniciar_memoria (int, int);
 t_tabla_paginas* obtener_tabla_paginas(char*, char*, t_list*);
@@ -47,7 +56,7 @@ char* pedir_pagina(char*, char*, int, int);
 int escribir_en_memoria(t_list*, t_tabla_paginas*, char*, int, int, int, int, int, char*, t_list*, t_puntero*);
 void flushear_filetag(t_list*, t_tabla_paginas*, int, int);
 void aplicar_retardo_memoria(int);
-void reemplazar_pagina(t_list*, char*, t_list*, char*, int, int, t_puntero*);
+void liberar_marco(t_list*, char*, t_list*, char*, int, int, t_puntero*);
 void aplicar_lru(t_list*, t_list*, char*, int, int);
 void aplicar_clock_m(t_list*, t_list*, char*, int, t_puntero*, int);
 void mover_puntero(t_list*, t_puntero*);
