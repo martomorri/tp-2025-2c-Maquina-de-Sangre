@@ -842,7 +842,7 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
     pthread_mutex_unlock(&mutex_fs);
 
     if (escritos != strlen(datos)+1) {
-        log_error(logger, "## Error escribiendo bloque físico %d de %s:%s", nro_bloque);
+        log_error(logger, "## Error escribiendo bloque físico %d de %s:%s", nro_bloque, nombre_file, nombre_tag);
         return -1;
     }
 
@@ -1069,7 +1069,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         log_debug(logger, "## Inicializando File System desde cero en %s", punto_montaje);
 
         // Limpiar directorio existente primero
-        limpiar_directorio(punto_montaje);
+        limpiar_fs(punto_montaje, logger);
         log_debug(logger, "## Directorio %s limpiado para fresh start", punto_montaje);
 
         // Crear estructura de directorios
@@ -1146,7 +1146,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         }
         log_debug(logger, "## Mmap de bitmap.bin exitoso");
 
-        *bitmap = bitarray_create(*bitmap_ptr, bitmap_bytes);
+        *bitmap = bitarray_create_with_mode(*bitmap_ptr, bitmap_bytes, LSB_FIRST);
         log_debug(logger, "## Bitarray de bitmap.bin creado con %d entradas", n_bloques);
 
         // Inicializar todos los bloques como libres
@@ -1184,7 +1184,19 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
 
         // Crear metadata.config
         snprintf(path, sizeof(path), "%s/files/initial_file/BASE/metadata.config", punto_montaje);
+        FILE* fmeta = fopen(path, "w");
+        if (!fmeta) {
+            log_error(logger, "No se pudo crear metadata.config: %s", strerror(errno));
+            abort();
+        }
+        fclose(fmeta);
+
         t_config* metadata = config_create(path);
+        if (!metadata) {
+            log_error(logger, "Error al crear config para metadata.config");
+            abort();
+        }
+
         config_set_value(metadata, "TAMAÑO", "0");
         config_set_value(metadata, "BLOCKS", "[0]");
         config_set_value(metadata, "ESTADO", "WORK_IN_PROGRESS");
@@ -1211,6 +1223,36 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         *bitmap = bitarray_create_with_mode(*bitmap_ptr, bitmap_bytes, LSB_FIRST);
         close(fd_bitmap);
     }
+}
+
+void limpiar_fs(char* punto_montaje, t_log* logger) {
+    char path[512];
+
+    // Eliminar /files
+    snprintf(path, sizeof(path), "%s/files", punto_montaje);
+    if (access(path, F_OK) == 0) {
+        log_debug(logger, "Eliminando directorio: %s", path);
+        limpiar_directorio(path);  // usa la función recursiva que ya tenés
+        rmdir(path);
+    }
+
+    // Eliminar /physical_blocks
+    snprintf(path, sizeof(path), "%s/physical_blocks", punto_montaje);
+    if (access(path, F_OK) == 0) {
+        log_debug(logger, "Eliminando directorio: %s", path);
+        limpiar_directorio(path);
+        rmdir(path);
+    }
+
+    // Eliminar bitmap.bin
+    snprintf(path, sizeof(path), "%s/bitmap.bin", punto_montaje);
+    if (remove(path) == 0)
+        log_debug(logger, "Archivo eliminado: %s", path);
+
+    // Eliminar blocks_hash_index.config
+    snprintf(path, sizeof(path), "%s/blocks_hash_index.config", punto_montaje);
+    if (remove(path) == 0)
+        log_debug(logger, "Archivo eliminado: %s", path);
 }
 
 int limpiar_directorio(char* path)

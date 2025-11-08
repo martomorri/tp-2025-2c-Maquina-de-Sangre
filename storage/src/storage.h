@@ -36,6 +36,7 @@ char* string_array_join_with(char**, char*);
 int copiar_archivo(const char*, const char*);
 int copiar_directorio(const char*, const char*);
 void inicializar_fs(int, char*, int, int, t_bitarray**, void**, t_log*);
+void limpiar_fs(char*, t_log*);
 int limpiar_directorio(char*);
 void liberar_bitmap(t_bitarray*, void*, size_t);
 
