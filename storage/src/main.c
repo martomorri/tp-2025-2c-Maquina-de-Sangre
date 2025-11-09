@@ -488,20 +488,25 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
 }
 
 int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* tag_origen, char* file_destino, char* tag_destino) {
-    char path_origen[1024];
-    char path_destino[1024];
-
+    
     // Armar rutas
-    snprintf(path_origen, sizeof(path_origen), "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_origen);
-    snprintf(path_destino, sizeof(path_destino), "%s/files/%s/%s", punto_montaje_global, file_destino, tag_destino);
+    size_t len_origen = snprintf(NULL, 0, "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_origen);
+    char* path_origen = malloc(len_origen + 1);
+    sprintf(path_origen, "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_origen);
+
+    size_t len_destino = snprintf(NULL, 0, "%s/files/%s/%s", punto_montaje_global, file_destino, tag_destino);
+    char* path_destino = malloc(len_destino + 1);
+    sprintf(path_destino, "%s/files/%s/%s", punto_montaje_global, file_destino, tag_destino);
 
     pthread_mutex_lock(&mutex_fs);
 
     // Validar que el file exista
-    snprintf(path_origen, sizeof(path_origen), "%s/files/%s", punto_montaje_global, nombre_file);
+    snprintf(path_origen, len_origen, "%s/files/%s", punto_montaje_global, nombre_file);
     if (access(path_origen, F_OK) != 0) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: File %s inexistente", nombre_file);
+        free(path_origen);
+        free(path_destino);
         return ERROR_FILE_INEXISTENTE;
     }
 
@@ -509,6 +514,8 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     if (access(path_origen, F_OK) != 0) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: Tag origen %s:%s inexistente", nombre_file, tag_origen);
+        free(path_origen);
+        free(path_destino);
         return ERROR_TAG_INEXISTENTE;
     }
 
@@ -516,6 +523,8 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     if (access(path_destino, F_OK) == 0) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: Tag destino %s:%s ya existe", nombre_file, tag_destino);
+        free(path_origen);
+        free(path_destino);
         return ERROR_TAG_PREEXISTENTE;
     }
 
@@ -523,6 +532,8 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     if (copiar_directorio(path_origen, path_destino) != 0) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error copiando el tag %s -> %s", tag_origen, tag_destino);
+        free(path_origen);
+        free(path_destino);
         return -1;
     }
     log_debug(logger, "## Se copia el Tag %s:%s al nuevo Tag %s", nombre_file, tag_origen, tag_destino);
@@ -535,6 +546,8 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     if (metadata == NULL) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error abriendo metadata en %s", path_metadata);
+        free(path_origen);
+        free(path_destino);
         return -1;
     }
 
@@ -545,6 +558,8 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     pthread_mutex_unlock(&mutex_fs);
 
     log_info(logger, "## %d - Tag creado %s:%s", id_query, nombre_file, tag_destino);
+    free(path_origen);
+    free(path_destino);
     return OPERACION_OK;
 }
 
@@ -1081,7 +1096,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         log_debug(logger, "## Creando %d bloques físicos de tamaño %d bytes", n_bloques, block_size);
 
         // Primero creamos el bloque 0 y lo llenamos de '0's
-        char bloque0_path[1024];
+        char bloque0_path[2048];
         snprintf(bloque0_path, sizeof(bloque0_path), "%s/block0000.dat", path);
         char* bloque = malloc(block_size);
         memset(bloque, '0', block_size); // cada byte será '0'
@@ -1099,7 +1114,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         free(bloque);
 
         for (int i = 1; i < n_bloques; i++) {
-            char bloque_path[1024];
+            char bloque_path[2048];
             snprintf(bloque_path, sizeof(bloque_path), "%s/block%04d.dat", path, i);
             
             int fd_bloque = open(bloque_path, O_CREAT | O_RDWR | O_TRUNC, 0666);
