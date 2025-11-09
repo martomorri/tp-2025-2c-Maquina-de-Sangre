@@ -201,11 +201,12 @@ void* atender_worker(void* arg)
                     
                 case CREAR_TAG:
                     nombre_file = list_get(paquete, 1);
-                    char* tag_origen  = list_get(paquete, 2);
-                    char* tag_destino = list_get(paquete, 3);
-                    log_debug(logger, "## Worker %d solicita crear Tag %s:%s desde %s", id_worker, nombre_file, tag_destino, tag_origen);
+                    nombre_tag  = list_get(paquete, 2);
+                    char* file_destino = list_get(paquete, 3);
+                    char* tag_destino = list_get(paquete, 4);
+                    log_debug(logger, "## Worker %d solicita crear Tag %s:%s desde %s:%s", id_worker, file_destino, tag_destino, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
-                    respuesta = crear_tag(worker->id_query, conexion_cliente, logger, punto_montaje, nombre_file, tag_origen, tag_destino);
+                    respuesta = crear_tag(worker->id_query, conexion_cliente, logger, punto_montaje, nombre_file, nombre_tag, file_destino, tag_destino);
                     enviar_int(conexion_cliente, respuesta);
                     log_debug(logger, "## Worker %d - CREAR_TAG procesado", id_worker);
                     break;
@@ -486,13 +487,13 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
     return OPERACION_OK;
 }
 
-int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* tag_origen, char* tag_destino) {
+int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, char* nombre_file, char* tag_origen, char* file_destino, char* tag_destino) {
     char path_origen[1024];
     char path_destino[1024];
 
     // Armar rutas
     snprintf(path_origen, sizeof(path_origen), "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_origen);
-    snprintf(path_destino, sizeof(path_destino), "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_destino);
+    snprintf(path_destino, sizeof(path_destino), "%s/files/%s/%s", punto_montaje_global, file_destino, tag_destino);
 
     pthread_mutex_lock(&mutex_fs);
 

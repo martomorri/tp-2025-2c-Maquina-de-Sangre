@@ -47,7 +47,8 @@ typedef enum {
     MENSAJE_LECTURA,
     DESALOJAR_QUERY,
     FLUSH,
-    FIN_QUERY_SIN_DESALOJO
+    //FIN_QUERY_SIN_DESALOJO,
+    QUERY_NUEVA
 } t_operacion;
 
 typedef enum {

@@ -9,7 +9,7 @@ typedef struct {
 } t_query_procesar;
 
 void handshake_master(int, t_modulo, t_query_procesar);
-t_query query(char*, int);
+t_query_procesar query(char*, int);
 void esperar_respuesta_master(int, t_log*);
 
 #endif /* QUERY_CONTROL_H_ */

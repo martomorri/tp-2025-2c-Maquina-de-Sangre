@@ -517,7 +517,7 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                 query_afectada->motivo_finalizacion = strdup("DESCONEXION");
 
                 pthread_mutex_lock(&mutex_clientes);
-                avisar_finalizacion_query(lista_clientes, query_afectada);
+                avisar_finalizacion_query(lista_clientes, query_afectada, logger);
                 pthread_mutex_unlock(&mutex_clientes);
             }
             pthread_mutex_unlock(&mutex_queries);
@@ -556,6 +556,8 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
                         enviar_mensaje_lectura_qc(query->archivo_query, contenido, cliente_qc->conexion, logger);
                         log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control",
                                         id_query, worker->id_worker);
+                        break;
+
                     case QUERY_DESALOJADA:
                         pthread_mutex_lock(&mutex_queries);
                         query->program_counter = *(int*)list_get(lista, 2);
@@ -609,15 +611,6 @@ void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int 
     pthread_mutex_lock(&mutex_queries);
     query->motivo_finalizacion = strdup(motivo_finalizacion);
     query->estado = EXIT;
-    pthread_mutex_lock(&mutex_clientes);
-    t_cliente* worker = buscar_cliente_por_worker(lista_clientes, id_worker);
-    pthread_mutex_unlock(&mutex_clientes);
-    int conexion_worker = worker->conexion;
-    if (worker) {
-        pthread_mutex_lock(&mutex_workers);
-        ((t_worker*) worker->info)->id_query = -1;
-        pthread_mutex_unlock(&mutex_workers);
-    }
     avisar_finalizacion_query(lista_clientes, query, logger);
     pthread_mutex_unlock(&mutex_queries);
     if (!string_equals_ignore_case(motivo_finalizacion, "EXITO")) {
@@ -626,7 +619,6 @@ void finalizar_query(t_list* lista_clientes, t_query* query, int id_worker, int 
     }
     else {
         log_info(logger, "## Se terminó la Query %d en el Worker %d", id_query, id_worker);
-        enviar_int(conexion_worker, FIN_QUERY_SIN_DESALOJO);
         sem_post(&sem_workers_libres);
     }
 }
@@ -725,7 +717,9 @@ void avisar_finalizacion_query(t_list* lista_clientes, t_query* query, t_log* lo
 void enviar_query(int conexion, t_query query_enviar)
 {
 	t_paquete* paquete = crear_paquete();
+    t_operacion op = QUERY_NUEVA;
 
+    agregar_a_paquete(paquete, &op, sizeof(int));
     agregar_a_paquete(paquete, &(query_enviar.id), sizeof(int));
     agregar_a_paquete(paquete, query_enviar.archivo_query, strlen(query_enviar.archivo_query) + 1);
     agregar_a_paquete(paquete, &(query_enviar.program_counter), sizeof(int));

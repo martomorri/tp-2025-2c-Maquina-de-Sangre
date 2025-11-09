@@ -27,7 +27,7 @@ typedef struct {
 void* atender_worker(void* arg);
 int crear_file(int, int, t_log*, char*, char*, char*, int);
 int truncar_file_tag(int, int, t_log*, char*, int, t_bitarray*, char*, char*, int);
-int crear_tag(int, int, t_log*, char*, char*, char*, char*);
+int crear_tag(int, int, t_log*, char*, char*, char*, char*, char*);
 int commit_tag(int, int, t_log*, char*, int, int, t_bitarray*, int, char*, char*);
 int escribir_bloque(int, int, t_log*, char*, int, int, t_bitarray*, char*, char*, int, char*);
 int leer_bloque(int, int, t_log*, char*, char*, char*, int, int, char*);
