@@ -112,15 +112,15 @@ void cambiar_bit_presencia(t_tabla_paginas *tabla_paginas, int num_pag, int nuev
 {
     t_entrada_pagina *pagina;
 
-    for (int i = 0; i < list_size(tabla_paginas.paginas), i++)
+    for (int i = 0; i < list_size(tabla_paginas->paginas); i++)
     {
-        pagina = list_get(tabla_paginas.paginas, i);
+        pagina = list_get(tabla_paginas->paginas, i);
         if (pagina->numero_pagina == num_pag)
         {
             pagina->presencia = nuevo_estado;
             if (nuevo_estado == 0)
             {
-                pagina->marco = -1;
+                pagina->id_marco = -1;
             }
         }
     }
@@ -159,8 +159,8 @@ char *leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, int a_leer
             if (pagina == NULL)
                 pagina = nueva_entrada(tabla_paginas, num_pagina);
 
-            asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, contenido, algoritmo,
-                          tamanio_pagina, conexion_storage, tamanio_memoria, puntero, query_id);
+            asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, contenido, logger,
+                          tamanio_pagina, conexion_storage, tamanio_memoria, algoritmo, puntero, query_id);
         }
         else
         {
@@ -182,7 +182,7 @@ char *leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, int a_leer
                  query_id, direccion_fisica, bytes_a_leer, marco->inicio_marco + desplazamiento);
 
         if (string_equals_ignore_case(algoritmo, "lru"))
-            actualizar_lru(tablas_paginas, tabla_paginas, pagina);
+            actualizar_lru(tablas_paginas, pagina);
         else if (string_equals_ignore_case(algoritmo, "clock-m"))
             actualizar_clock_m(pagina);
 
@@ -196,7 +196,7 @@ char *leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, int a_leer
     return buffer_destino;
 }
 
-int escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *contenido_a_escribir, int direccion_base, int tamanio_pagina, int conexion_storage,
+void escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *contenido_a_escribir, int direccion_base, int tamanio_pagina, int conexion_storage,
                         int retardo_memoria, int tamanio_memoria, char *algoritmo, t_list *tablas_paginas, t_puntero *puntero, t_log *logger, int query_id)
 {
     int num_pagina = direccion_base / tamanio_pagina;
@@ -211,7 +211,6 @@ int escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *co
 
     t_entrada_pagina *pagina;
     t_marco_pagina *marco;
-    t_marco_pagina *marco_libre;
 
 
     while (bytes_restantes > 0)
@@ -228,7 +227,7 @@ int escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *co
             if (pagina == NULL)
                 pagina = nueva_entrada(tabla_paginas, num_pagina);
 
-            asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, contenido, algoritmo, tamanio_pagina, conexion_storage, tamanio_memoria, puntero, query_id);
+            asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, contenido, logger, tamanio_pagina, conexion_storage, tamanio_memoria, algoritmo, puntero, query_id);
         }
 
         marco = list_get(marcos, pagina->id_marco);
@@ -242,13 +241,11 @@ int escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *co
                  "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s",
                  query_id, direccion_fisica, bytes_a_escribir, buffer);
 
-        ultima_direccion_fisica = direccion_fisica;
-
         cambiar_bit_sucio(tabla_paginas, num_pagina, 1);
 
         if (string_equals_ignore_case(algoritmo, "lru"))
         {
-            actualizar_lru(tablas_paginas, tabla_paginas, pagina);
+            actualizar_lru(tablas_paginas, pagina);
         }
         else if (string_equals_ignore_case(algoritmo, "clock-m"))
         {
@@ -267,16 +264,26 @@ int escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla_paginas, char *co
 char *pedir_pagina(char *file, char *tag, int num_pagina_solicitada, int conexion_storage)
 {
     t_paquete *paquete = crear_paquete();
-    agregar_a_paquete(paquete, &LEER_BLOQUE, sizeof(t_operacion));
+    t_operacion operacion = LEER_BLOQUE;
+    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
     agregar_a_paquete(paquete, file, strlen(file) + 1);
     agregar_a_paquete(paquete, tag, strlen(tag) + 1);
-    agregar_a_paquete(paquete, num_pagina_solicitada, sizeof(int));
+    agregar_a_paquete(paquete, &num_pagina_solicitada, sizeof(int));
     enviar_paquete(paquete, conexion_storage);
     eliminar_paquete(paquete);
 
     int cod_op = recibir_operacion(conexion_storage);
+    if (cod_op == -1)
+    {
+        log_error(NULL, "## Error al recibir la pagina de Storage");
+        return NULL;
+    }
 
-    char *contenido = recibir_paquete(conexion_storage);
+    t_list *paquete_recibido = recibir_paquete(conexion_storage);
+    // FALTA CONTROLAR SI HUBO UN ERROR
+    char* contenido = list_get(paquete_recibido, 1);
+
+    list_destroy_and_destroy_elements(paquete_recibido, free);
 
     return contenido;
 }
@@ -285,23 +292,24 @@ void flushear_filetag(t_list *marcos, t_tabla_paginas *tabla_paginas, int conexi
 {
     t_entrada_pagina *pagina;
     t_marco_pagina *marco;
-    t_paquete paquete;
+    t_paquete* paquete;
 
-    for (int i = 0; i < tabla_paginas->paginas; i++)
+    for (int i = 0; i < list_size(tabla_paginas->paginas); i++)
     {
         pagina = list_get(tabla_paginas->paginas, i);
         marco = list_get(marcos, pagina->id_marco);
-        if (pagina->sucio && (query_id==-1 || query_id = pagina->query_id))
+        if (pagina->sucio && (query_id == -1 || query_id == pagina->query_id))
         {
             paquete = crear_paquete();
-            agregar_a_paquete(paquete, &ESCRIBIR_BLOQUE, sizeof(t_operacion));
+            t_operacion operacion = ESCRIBIR_BLOQUE;
+            agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
             agregar_a_paquete(paquete, tabla_paginas->nombre_file, strlen(tabla_paginas->nombre_file) + 1);
             agregar_a_paquete(paquete, tabla_paginas->nombre_tag, strlen(tabla_paginas->nombre_tag) + 1);
             agregar_a_paquete(paquete, &pagina->numero_pagina, sizeof(int));
             agregar_a_paquete(paquete, marco->inicio_marco, tamanio_pagina);
             enviar_paquete(paquete, conexion_storage);
             eliminar_paquete(paquete);
-            cambiar_bit_sucio(tabla_paginas, i, 0);
+            cambiar_bit_sucio(tabla_paginas, pagina->numero_pagina, 0);
         }
     }
 }
@@ -330,7 +338,7 @@ t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_st
 
     t_entrada_pagina *victima = NULL;
     t_tabla_paginas *tabla_victima = NULL;
-    int menor_ref = INT_MAX;
+    int menor_ref = 9999;
 
     for (int i = 0; i < list_size(tablas_paginas); i++)
     {
@@ -352,7 +360,8 @@ t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_st
     if (victima->sucio)
     {
         t_paquete *paquete = crear_paquete();
-        agregar_a_paquete(paquete, &ESCRIBIR_BLOQUE, sizeof(t_operacion));
+        t_operacion op = ESCRIBIR_BLOQUE;
+        agregar_a_paquete(paquete, &op, sizeof(t_operacion));
         agregar_a_paquete(paquete, tabla_victima->nombre_file, strlen(tabla_victima->nombre_file) + 1);
         agregar_a_paquete(paquete, tabla_victima->nombre_tag, strlen(tabla_victima->nombre_tag) + 1);
         agregar_a_paquete(paquete, &victima->numero_pagina, sizeof(int));
@@ -367,10 +376,10 @@ t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_st
     marco->libre = 1;
 
     t_reemplazo *info = malloc(sizeof(t_reemplazo));
-    info->marco_liberado = marco;
-    info->file_reemplazada = tabla_victima->nombre_file;
-    info->tag_reemplazada = tabla_victima->nombre_tag;
-    info->numero_pagina_reemplazada = victima->numero_pagina;
+    info->marco_liberado = marco->id_marco;
+    info->file_viejo = tabla_victima->nombre_file;
+    info->tag_viejo = tabla_victima->nombre_tag;
+    info->num_pag_vieja = victima->numero_pagina;
 
     return info;
 }
@@ -384,9 +393,6 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
     int pasada = 0;
 
     t_reemplazo* info_reemplazo = malloc(sizeof(t_reemplazo));
-    info_reemplazo->pagina_victima = NULL;
-    info_reemplazo->marco_victima = NULL;
-    info_reemplazo->tabla_victima = NULL;
 
     while (!pagina_encontrada && pasada < 4) {
         do {
@@ -430,9 +436,9 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
 
     if (pagina_encontrada) {
         marco = list_get(marcos, pagina->id_marco);
-        info_reemplazo->pagina_victima = pagina;
-        info_reemplazo->marco_victima = marco;
-        info_reemplazo->tabla_victima = tabla_paginas;
+        info_reemplazo->num_pag_vieja = pagina->numero_pagina;
+        info_reemplazo->marco_liberado = marco->id_marco;
+        info_reemplazo->tabla_vieja = tabla_paginas;
 
         // Si la víctima está sucia, escribir de vuelta a Storage
         if (pagina->sucio) {
@@ -440,8 +446,8 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
             t_operacion op = ESCRIBIR_BLOQUE;
 
             agregar_a_paquete(paquete, &op, sizeof(t_operacion));
-            agregar_a_paquete(paquete, pagina->nombre_file, strlen(pagina->nombre_file) + 1);
-            agregar_a_paquete(paquete, pagina->nombre_tag, strlen(pagina->nombre_tag) + 1);
+            agregar_a_paquete(paquete, tabla_paginas->nombre_file, strlen(tabla_paginas->nombre_file) + 1);
+            agregar_a_paquete(paquete, tabla_paginas->nombre_tag, strlen(tabla_paginas->nombre_tag) + 1);
             agregar_a_paquete(paquete, marco->inicio_marco, tamanio_pagina);
 
             enviar_paquete(paquete, conexion_storage);
@@ -453,7 +459,7 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
         // Liberar el marco para nueva asignación
         pagina->presencia = 0;
         pagina->id_marco = -1;
-        marco->ocupado = false;
+        marco->libre = 1;
     }
 
     // Actualizamos el puntero global
@@ -466,7 +472,8 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
 void mover_puntero(t_list *tablas_paginas, t_puntero *puntero_aux)
 {
 
-    if (puntero_aux->numero_pagina == list_size(get_list(tablas_paginas, puntero_aux->indice_tabla)->paginas) - 1)
+    t_tabla_paginas* tabla_actual = list_get(tablas_paginas, puntero_aux->indice_tabla);
+    if (puntero_aux->numero_pagina == list_size(tabla_actual->paginas) - 1)
     {
         puntero_aux->numero_pagina = 0;
         if (puntero_aux->indice_tabla == list_size(tablas_paginas) - 1)
@@ -491,7 +498,7 @@ void actualizar_lru(t_list *tablas_paginas, t_entrada_pagina *pagina)
     for (int i = 0; i < list_size(tablas_paginas); i++)
     {
         tabla_paginas_aux = list_get(tablas_paginas, i);
-        for (int j = 0; j < list_size(tabla_paginas->paginas); j++)
+        for (int j = 0; j < list_size(tabla_paginas_aux->paginas); j++)
         {
             pagina_aux = list_get(tabla_paginas_aux->paginas, j);
 
@@ -515,22 +522,22 @@ void asignar_marco(t_list *marcos, t_list *tablas_paginas, t_tabla_paginas *tabl
 
     if (marco_cargado == NULL)
     {
-        t_reemplazo reemplazo = reemplazar_pagina(
+        t_reemplazo* reemplazo = reemplazar_pagina(
             marcos, algoritmo, tablas_paginas, contenido, conexion_storage,
-            tamanio_pagina, puntero);
+            tamanio_pagina, puntero, logger);
 
         log_info(logger,
                  "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
-                 query_id, reemplazo.marco_liberado,
-                 reemplazo.file_viejo, reemplazo.tag_viejo);
+                 query_id, reemplazo->marco_liberado,
+                 reemplazo->file_viejo, reemplazo->tag_viejo);
 
         log_info(logger,
                  "## Query %d: Se reemplaza la página %s:%s/%d por la %s:%s/%d",
                  query_id,
-                 reemplazo.file_viejo, reemplazo.tag_viejo, reemplazo.num_pag_vieja,
+                 reemplazo->file_viejo, reemplazo->tag_viejo, reemplazo->num_pag_vieja,
                  tabla_paginas->nombre_file, tabla_paginas->nombre_tag, pagina->numero_pagina);
 
-        marco_cargado = reemplazo.marco_nuevo;
+        marco_cargado = reemplazo->marco_nuevo;
     }
 
     memset(marco_cargado->inicio_marco, 0, tamanio_pagina);
@@ -555,10 +562,30 @@ void asignar_marco(t_list *marcos, t_list *tablas_paginas, t_tabla_paginas *tabl
 
     if (string_equals_ignore_case(algoritmo, "lru"))
     {
-        actualizar_lru(tablas_paginas, tabla_paginas, pagina);
+        actualizar_lru(tablas_paginas, pagina);
     }
     else if (string_equals_ignore_case(algoritmo, "clock-m"))
     {
         actualizar_clock_m(pagina);
     }
+}
+
+t_reemplazo* reemplazar_pagina(t_list *marcos, char *algoritmo, t_list *tablas_paginas, char *contenido_nuevo, int conexion_storage, int tamanio_pagina, t_puntero *puntero, t_log* logger)
+{
+    // Liberar un marco según el algoritmo (LRU o CLOCK-M)
+    t_reemplazo* victima = liberar_marco(marcos, algoritmo, tablas_paginas, conexion_storage, tamanio_pagina, puntero);
+    t_marco_pagina* marco_reemplazado = list_get(marcos, victima->marco_liberado);
+
+    if (victima == NULL) {
+        log_error(logger, "Error: No se pudo liberar un marco.");
+        abort();
+    }
+
+    // Reutilizar ese marco para el nuevo contenido
+    memset(marco_reemplazado->inicio_marco, 0, tamanio_pagina);
+    memcpy(marco_reemplazado->inicio_marco, contenido_nuevo, tamanio_pagina);
+    marco_reemplazado->libre = 0;
+
+    // Retornar la info del reemplazo
+    return victima;
 }
