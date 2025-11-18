@@ -66,8 +66,9 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Worker %d se conecto con Master", id_worker);
 
-    *query = handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
+    handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
 
+    printf("Path queries: %s, path de la query: %s\n", path_queries, query->path);
     full_path_query = combinar_path_query(path_queries, query->path);
     t_list* query_parseada = parsear_query(full_path_query);
 
@@ -120,7 +121,7 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-t_query_id_path handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
+void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logger)
 {
 	t_paquete* paquete = crear_paquete();
 
@@ -141,22 +142,17 @@ t_query_id_path handshake_master(int conexion, t_modulo modulo, int id_worker, t
     }
 
     t_list* lista = recibir_paquete(conexion);
-    int query_id = *(int*)list_get(lista, 0);
-    int program_counter = *(int*)list_get(lista, 1);
+    int query_id = *(int*)list_get(lista, 1);
     char* path_query = list_get(lista, 2);
+    int program_counter = *(int*)list_get(lista, 3);
     log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
 
-    t_query_id_path query_id_path;
+    query->id = query_id;
+    query->program_counter = program_counter;
+    query->path = strdup(path_query);
 
-    query_id_path.id = query_id;
-
-    query_id_path.program_counter = program_counter;
-
-    query_id_path.path = strdup(path_query);
 
     list_destroy_and_destroy_elements(lista, free);
-
-    return query_id_path;
 }
 
 int handshake_storage(int conexion_storage, int id_worker, t_log* logger)
@@ -544,8 +540,8 @@ void* esperar_mensaje_master(void* arg) {
                     switch (*op) {
                         case QUERY_NUEVA:
                             int query_id = *(int*)list_get(paquete_recibido, 1);
-                            int program_counter = *(int*)list_get(paquete_recibido, 2);
-                            char* path_query = list_get(paquete_recibido, 3);
+                            char* path_query = list_get(paquete_recibido, 2);
+                            int program_counter = *(int*)list_get(paquete_recibido, 3);
                             query->id = query_id;
                             query->program_counter = program_counter;
                             query->path = strdup(path_query);

@@ -25,7 +25,7 @@ typedef struct {
     int query_id;
 } t_args_desalojo;
 
-t_query_id_path handshake_master(int, t_modulo, int, t_log*);
+void handshake_master(int, t_modulo, int, t_log*);
 int handshake_storage(int, int, t_log*);
 char* combinar_path_query (char*, char*);
 t_list* parsear_query(char*);
