@@ -286,6 +286,8 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     query_recibida->archivo_query = strdup(archivo_query);
     query_recibida->prioridad = *prioridad;
     query_recibida->estado = READY;
+    query_recibida->program_counter = 0;
+    query_recibida->motivo_finalizacion = "";
 
     int id_query = query_recibida->id;
 
@@ -318,8 +320,6 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         pthread_mutex_unlock(&mutex_ready_queue);
     }
 
-    sem_post(&sem_ready_queries);
-
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_workers);
     pthread_mutex_lock(&mutex_clientes);
@@ -344,6 +344,8 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     pthread_mutex_unlock(&mutex_queries);
     log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
     list_destroy(lista_ready);
+
+    sem_post(&sem_ready_queries);
 
     char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
@@ -496,16 +498,7 @@ bool prioridad_mas_alta(void* a, void* b) {
     t_query* q1 = (t_query*) a;
     t_query* q2 = (t_query*) b;
 
-    pthread_mutex_lock(&mutex_queries);
-    pthread_mutex_lock(&mutex_clientes);
-    pthread_mutex_lock(&mutex_ready_queue);
-    int prioridad1 = q1->prioridad;
-    int prioridad2 = q2->prioridad;
-    pthread_mutex_unlock(&mutex_ready_queue);
-    pthread_mutex_unlock(&mutex_clientes);
-    pthread_mutex_unlock(&mutex_queries);
-
-    return prioridad1 - prioridad2;
+    return q1->prioridad - q2->prioridad;
 }
 
 int asignar_id_query(t_list* lista_queries)

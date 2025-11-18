@@ -68,7 +68,7 @@ int main(int argc, char* argv[]) {
 
     handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
 
-    printf("Path queries: %s, path de la query: %s\n", path_queries, query->path);
+    // printf("Path queries: %s, path de la query: %s\n", path_queries, query->path);
     full_path_query = combinar_path_query(path_queries, query->path);
     t_list* query_parseada = parsear_query(full_path_query);
 
@@ -322,20 +322,19 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
 
 void instruccion_create(char* parametros, int conexion_storage, t_log* logger) {
     t_operacion operacion = CREAR_ARCHIVO; 
-    char* parametro = strtok(parametros," ");
+    //char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
-    char* nombre_file = strdup(parametros);
+    char* nombre_file;
     char* tag;
     char* dos_puntos;
-    int tamanio = 0;
-    parametro = strtok(NULL," ");
-    dos_puntos = strchr(parametro, ':');
+    //parametro = strtok(NULL," ");
+    dos_puntos = strchr(parametros, ':');
     *dos_puntos = '\0';
+    nombre_file = strdup(parametros);
     tag = strdup(dos_puntos + 1);
-    agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &operacion, sizeof(int));
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
     agregar_a_paquete(paquete, tag, strlen(tag)+1);
-    agregar_a_paquete(paquete, &tamanio, sizeof(int));
     enviar_paquete(paquete, conexion_storage);
     log_debug(logger, "## Se envia un mensaje al Storage para crear el File:Tag %s:%s", nombre_file, tag);
     eliminar_paquete(paquete);
@@ -466,8 +465,9 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
 t_respuesta_operacion esperar_respuesta_storage(int conexion_storage, t_log* logger) {
 
     int cod_op = recibir_operacion(conexion_storage);
+    log_debug(logger, "## Operacion recibida: %d", cod_op);
     if (cod_op == -1) {
-        printf("Storage desconectado durante la espera de respuesta.\n");
+        log_error(logger, "## Storage desconectado durante la espera de respuesta.");
         abort();
     }
 

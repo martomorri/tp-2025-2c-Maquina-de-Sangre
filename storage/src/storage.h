@@ -25,7 +25,7 @@ typedef struct {
 } t_conexion;
 
 void* atender_worker(void* arg);
-int crear_file(int, int, t_log*, char*, char*, char*, int);
+int crear_file(int, int, t_log*, char*, char*, char*);
 int truncar_file_tag(int, int, t_log*, char*, int, t_bitarray*, char*, char*, int);
 int crear_tag(int, int, t_log*, char*, char*, char*, char*, char*);
 int commit_tag(int, int, t_log*, char*, int, int, t_bitarray*, int, char*, char*);
