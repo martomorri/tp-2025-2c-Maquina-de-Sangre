@@ -165,7 +165,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
                       "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
                       query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
 
-            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger);
+            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger, query_id);
 
             if (*contenido == NULL) return respuesta;
 
@@ -234,7 +234,7 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
         {
             log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
 
-            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, &contenido, logger);
+            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, &contenido, logger, query_id);
 
             if (contenido == NULL) return respuesta;
 
@@ -277,11 +277,12 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
     return OPERACION_OK;
 }
 
-t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicitada, int conexion_storage, char** contenido, t_log* logger)
+t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicitada, int conexion_storage, char** contenido, t_log* logger, int id_query)
 {
     t_paquete *paquete = crear_paquete();
     t_operacion operacion = LEER_BLOQUE;
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &id_query, sizeof(int));
     agregar_a_paquete(paquete, file, strlen(file) + 1);
     agregar_a_paquete(paquete, tag, strlen(tag) + 1);
     agregar_a_paquete(paquete, &num_pagina_solicitada, sizeof(int));
@@ -299,7 +300,11 @@ t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicit
     t_list *paquete_recibido = recibir_paquete(conexion_storage);
     t_respuesta_operacion respuesta = *(t_respuesta_operacion*)list_get(paquete_recibido, 0);
 
-    if (respuesta == OPERACION_OK) *contenido = strdup((char*)list_get(paquete_recibido, 1));
+    if (respuesta == OPERACION_OK) {
+        char* cont = list_get(paquete_recibido, 1);
+        log_debug(logger, "## El contenido de la pagina %d se leyo correctamente: %s", num_pagina_solicitada, cont);
+        *contenido = strdup(cont);
+    }
     else *contenido = NULL;
 
     list_destroy_and_destroy_elements(paquete_recibido, free);
@@ -323,6 +328,7 @@ t_respuesta_operacion flushear_filetag(t_list *marcos, t_tabla_paginas *tabla_pa
             paquete = crear_paquete();
             t_operacion operacion = ESCRIBIR_BLOQUE;
             agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+            agregar_a_paquete(paquete, &query_id, sizeof(int));
             agregar_a_paquete(paquete, tabla_paginas->nombre_file, strlen(tabla_paginas->nombre_file) + 1);
             agregar_a_paquete(paquete, tabla_paginas->nombre_tag, strlen(tabla_paginas->nombre_tag) + 1);
             agregar_a_paquete(paquete, &pagina->numero_pagina, sizeof(int));
@@ -344,21 +350,21 @@ void aplicar_retardo_memoria(int retardo_memoria_ms)
     usleep(retardo_memoria_ms * 1000); // para pasarlo a microsegundos
 }
 
-t_reemplazo *liberar_marco(t_list *marcos, char *algoritmo, t_list *tablas_paginas, int conexion_storage, int tamanio_pagina, t_puntero *puntero, t_log* logger)
+t_reemplazo *liberar_marco(t_list *marcos, char *algoritmo, t_list *tablas_paginas, int conexion_storage, int tamanio_pagina, t_puntero *puntero, t_log* logger, int id_query)
 {
     log_debug(logger, "## El algoritmo de reemplazo a aplicar es %s", algoritmo);
     if (string_equals_ignore_case(algoritmo, "lru"))
     {
-        return aplicar_lru(marcos, tablas_paginas, conexion_storage, tamanio_pagina, logger);
+        return aplicar_lru(marcos, tablas_paginas, conexion_storage, tamanio_pagina, logger, id_query);
     }
     else if (string_equals_ignore_case(algoritmo, "clock-m"))
     {
-        return aplicar_clock_m(marcos, tablas_paginas, conexion_storage, puntero, tamanio_pagina, logger);
+        return aplicar_clock_m(marcos, tablas_paginas, conexion_storage, puntero, tamanio_pagina, logger, id_query);
     }
     return NULL;
 }
 
-t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_storage, int tamanio_pagina, t_log* logger)
+t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_storage, int tamanio_pagina, t_log* logger, int id_query)
 {
 
     t_entrada_pagina *victima = NULL;
@@ -389,6 +395,7 @@ t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_st
         t_paquete *paquete = crear_paquete();
         t_operacion op = ESCRIBIR_BLOQUE;
         agregar_a_paquete(paquete, &op, sizeof(t_operacion));
+        agregar_a_paquete(paquete, &id_query, sizeof(int));
         agregar_a_paquete(paquete, tabla_victima->nombre_file, strlen(tabla_victima->nombre_file) + 1);
         agregar_a_paquete(paquete, tabla_victima->nombre_tag, strlen(tabla_victima->nombre_tag) + 1);
         agregar_a_paquete(paquete, &victima->numero_pagina, sizeof(int));
@@ -413,7 +420,7 @@ t_reemplazo *aplicar_lru(t_list *marcos, t_list *tablas_paginas, int conexion_st
     return info;
 }
 
-t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexion_storage, t_puntero* puntero, int tamanio_pagina, t_log* logger) {
+t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexion_storage, t_puntero* puntero, int tamanio_pagina, t_log* logger, int id_query) {
     t_puntero puntero_aux = *puntero;
     t_tabla_paginas* tabla_paginas;
     t_entrada_pagina* pagina = NULL;
@@ -478,6 +485,7 @@ t_reemplazo* aplicar_clock_m(t_list* marcos, t_list* tablas_paginas, int conexio
             t_operacion op = ESCRIBIR_BLOQUE;
 
             agregar_a_paquete(paquete, &op, sizeof(t_operacion));
+            agregar_a_paquete(paquete, &id_query, sizeof(int));
             agregar_a_paquete(paquete, tabla_paginas->nombre_file, strlen(tabla_paginas->nombre_file) + 1);
             agregar_a_paquete(paquete, tabla_paginas->nombre_tag, strlen(tabla_paginas->nombre_tag) + 1);
             agregar_a_paquete(paquete, marco->inicio_marco, tamanio_pagina);
@@ -563,7 +571,7 @@ void asignar_marco(t_list *marcos, t_list *tablas_paginas, t_tabla_paginas *tabl
     {
         t_reemplazo* reemplazo = reemplazar_pagina(
             marcos, algoritmo, tablas_paginas, contenido, conexion_storage,
-            tamanio_pagina, puntero, logger);
+            tamanio_pagina, puntero, logger, query_id);
 
         log_info(logger,
                  "## Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
@@ -612,10 +620,10 @@ void asignar_marco(t_list *marcos, t_list *tablas_paginas, t_tabla_paginas *tabl
     }
 }
 
-t_reemplazo* reemplazar_pagina(t_list *marcos, char *algoritmo, t_list *tablas_paginas, char *contenido_nuevo, int conexion_storage, int tamanio_pagina, t_puntero *puntero, t_log* logger)
+t_reemplazo* reemplazar_pagina(t_list *marcos, char *algoritmo, t_list *tablas_paginas, char *contenido_nuevo, int conexion_storage, int tamanio_pagina, t_puntero *puntero, t_log* logger, int id_query)
 {
     // Liberar un marco según el algoritmo (LRU o CLOCK-M)
-    t_reemplazo* victima = liberar_marco(marcos, algoritmo, tablas_paginas, conexion_storage, tamanio_pagina, puntero, logger);
+    t_reemplazo* victima = liberar_marco(marcos, algoritmo, tablas_paginas, conexion_storage, tamanio_pagina, puntero, logger, id_query);
     if (!victima) {
         log_error(logger, "## Error: No se pudo liberar un marco.");
         abort();

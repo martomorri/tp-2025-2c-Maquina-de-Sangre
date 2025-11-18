@@ -31,17 +31,17 @@ char* combinar_path_query (char*, char*);
 t_list* parsear_query(char*);
 void ejecutar_query(t_list*, int, int, int, t_log*, int*, int, t_list*, t_list*, int, char*, t_puntero*);
 t_respuesta_operacion ejecutar_instruccion(t_operacion, char*, int, int, int, t_list*, t_list*, int, char*, t_puntero*, t_log*, int);
-void instruccion_create(char*, int, t_log*);
-void instruccion_truncate(char*, int, int, t_log*);
-void instruccion_delete(char*, int, t_log*);
+void instruccion_create(char*, int, t_log*, int);
+void instruccion_truncate(char*, int, int, t_log*, int);
+void instruccion_delete(char*, int, t_log*, int);
 void instruccion_commit(char*, int, t_list*, t_list*, int, int, t_log*);
-void instruccion_tag(char*, int, t_log*);
+void instruccion_tag(char*, int, t_log*, int);
 t_respuesta_operacion esperar_respuesta_storage(int, t_log*);
 t_operacion obtener_operacion_enum(char*);
 void* esperar_mensaje_master(void*);
 void recibir_queries(int, char*, int, int, t_log*, t_list*, t_list*, int, char*, t_puntero*);
 t_respuesta_operacion instruccion_read(char*, int, int, t_list*, t_list*, int, int, char*, int, t_puntero*, t_log*, int);
 t_respuesta_operacion instruccion_write(char*, int, t_list*, t_list*, int, int, char*, int, t_puntero*, t_log*, int);
-t_respuesta_operacion instruccion_flush(char*, int, t_list*, t_list*, int, t_log*);
+t_respuesta_operacion instruccion_flush(char*, int, t_list*, t_list*, int, t_log*, int);
 
 #endif /* WORKER_H_ */

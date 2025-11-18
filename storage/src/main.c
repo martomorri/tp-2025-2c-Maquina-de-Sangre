@@ -68,7 +68,7 @@ int main(int argc, char* argv[]) {
 
     inicializar_fs(fresh_start, punto_montaje, fs_size, block_size, &bitmap, &bitmap_ptr, logger);
 
-    log_debug(logger, "## FS inicializado. tamanio: %d - Block Size: %d", fs_size, block_size);
+    log_debug(logger, "## FS inicializado. Tamaño: %d - Block Size: %d", fs_size, block_size);
 
     int conexion_storage = iniciar_servidor(puerto_escucha, logger);
 
@@ -174,6 +174,8 @@ void* atender_worker(void* arg)
             t_list* paquete = recibir_paquete(conexion_cliente);
             log_debug(logger, "## Se recibe un paquete del worker");
             t_operacion operacion = *(t_operacion*) list_get(paquete, 0);
+            int id_query = *(int*) list_get(paquete, 1);
+            worker->id_query = id_query;
             char* nombre_file;
             char* nombre_tag;
             int respuesta;
@@ -182,8 +184,8 @@ void* atender_worker(void* arg)
 
             switch (operacion) {
                 case CREAR_ARCHIVO:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
                     log_debug(logger, "## Worker %d solicita CREAR_ARCHIVO %s:%s", id_worker, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
                     respuesta = crear_file(worker->id_query, conexion_cliente, logger, punto_montaje, nombre_file, nombre_tag);
@@ -192,9 +194,9 @@ void* atender_worker(void* arg)
                     break;
     
                 case TRUNCAR_ARCHIVO:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
-                    int nuevo_tamanio = *(int*) list_get(paquete, 3);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
+                    int nuevo_tamanio = *(int*) list_get(paquete, 4);
                     log_debug(logger, "## Worker %d solicita TRUNCAR_ARCHIVO %s:%s a %d bytes", id_worker, nombre_file, nombre_tag, nuevo_tamanio);
                     usleep(retardo_operacion * 1000);
                     respuesta = truncar_file_tag(worker->id_query, conexion_cliente, logger, punto_montaje, block_size, bitmap, nombre_file, nombre_tag, nuevo_tamanio);
@@ -204,10 +206,10 @@ void* atender_worker(void* arg)
     
                     
                 case CREAR_TAG:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
-                    char* file_destino = list_get(paquete, 3);
-                    char* tag_destino = list_get(paquete, 4);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
+                    char* file_destino = list_get(paquete, 4);
+                    char* tag_destino = list_get(paquete, 5);
                     log_debug(logger, "## Worker %d solicita crear Tag %s:%s desde %s:%s", id_worker, file_destino, tag_destino, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
                     respuesta = crear_tag(worker->id_query, conexion_cliente, logger, punto_montaje, nombre_file, nombre_tag, file_destino, tag_destino);
@@ -216,8 +218,8 @@ void* atender_worker(void* arg)
                     break;
                     
                 case COMMIT_TAG:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
                     log_debug(logger, "## Worker %d solicita COMMIT_TAG %s:%s", id_worker, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
                     respuesta = commit_tag(worker->id_query, conexion_cliente, logger, punto_montaje, block_size, fs_size, bitmap, retardo_acceso_bloque, nombre_file, nombre_tag);
@@ -226,10 +228,10 @@ void* atender_worker(void* arg)
                     break;
     
                 case ESCRIBIR_BLOQUE:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
-                    nro_bloque = *(int*) list_get(paquete, 3);
-                    datos = list_get(paquete, 4);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
+                    nro_bloque = *(int*) list_get(paquete, 4);
+                    datos = list_get(paquete, 5);
                     log_debug(logger, "## Worker %d solicita ESCRIBIR_BLOQUE %s:%s Bloque %d", id_worker, nombre_file, nombre_tag, nro_bloque);
                     usleep(retardo_operacion * 1000);
                     usleep(retardo_acceso_bloque * 1000);
@@ -238,9 +240,9 @@ void* atender_worker(void* arg)
                     break;
     
                 case LEER_BLOQUE:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
-                    nro_bloque = *(int*) list_get(paquete, 3);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
+                    nro_bloque = *(int*) list_get(paquete, 4);
                     log_debug(logger, "## Worker %d solicita LEER_BLOQUE %d del File %s:%s", id_worker, nro_bloque, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
                     usleep(retardo_acceso_bloque * 1000);
@@ -257,8 +259,8 @@ void* atender_worker(void* arg)
                     break;
                     
                 case ELIMINAR_ARCHIVO:
-                    nombre_file = list_get(paquete, 1);
-                    nombre_tag  = list_get(paquete, 2);
+                    nombre_file = list_get(paquete, 2);
+                    nombre_tag  = list_get(paquete, 3);
                     log_debug(logger, "## Worker %d solicita ELIMINAR_ARCHIVO %s:%s", id_worker, nombre_file, nombre_tag);
                     usleep(retardo_operacion * 1000);
                     respuesta = eliminar_tag(worker->id_query, conexion_cliente, logger, punto_montaje, bitmap, nombre_file, nombre_tag);
@@ -367,7 +369,7 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
         return ERROR_FILE_INEXISTENTE;
     }
 
-    int tamanio_actual = config_get_int_value(metadata, "tamanio");
+    int tamanio_actual = config_get_int_value(metadata, "TAMAÑO");
 
     int bloques_actuales = (tamanio_actual + block_size - 1) / block_size;
     int bloques_necesarios = (nuevo_tamanio + block_size - 1) / block_size;
@@ -468,8 +470,8 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
     config_set_value(metadata, "BLOCKS", bloques_str);
 
     char* tamanio_str = string_itoa(nuevo_tamanio);
-    config_set_value(metadata, "tamanio", tamanio_str);
-    log_debug(logger, "## Metadata actualizado de %s:%s - Nuevo tamanio: %d bytes - Nuevos bloques: %s",
+    config_set_value(metadata, "TAMAÑO", tamanio_str);
+    log_debug(logger, "## Metadata actualizado de %s:%s - Nuevo tamaño: %d bytes - Nuevos bloques: %s",
               nombre_file, nombre_tag, nuevo_tamanio, bloques_str);
     free(tamanio_str);
     free(bloques_str);
@@ -483,7 +485,7 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
     pthread_mutex_unlock(&mutex_fs);
 
     // LOG OBLIGATORIO: File Truncado
-    log_info(logger, "## %d - File Truncado %s:%s - tamanio: %d",
+    log_info(logger, "## %d - File Truncado %s:%s - Tamaño: %d",
              id_query, nombre_file, nombre_tag, nuevo_tamanio);
 
     return OPERACION_OK;
@@ -603,7 +605,7 @@ int commit_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mo
     }
 
     // Obtener tamanio para calcular bloques lógicos totales
-    int tamanio = config_get_int_value(metadata, "tamanio");
+    int tamanio = config_get_int_value(metadata, "TAMAÑO");
     int bloques_totales = tamanio / block_size;
 
     // Calculamos los hashes de cada bloque lógico
@@ -766,7 +768,7 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
         return ERROR_ESCRITURA_NO_PERMITIDA;
     }
 
-    if (nro_bloque * block_size >= config_get_int_value(metadata, "tamanio")) {
+    if (nro_bloque * block_size >= config_get_int_value(metadata, "TAMAÑO")) {
         config_destroy(metadata);
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: Operación fuera de límite en %s:%s - Bloque %d",
@@ -889,7 +891,7 @@ int leer_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_m
         return ERROR_TAG_INEXISTENTE;
     }
 
-    // Verificar que el bloque esté dentro del tamanio del file
+    // Verificar que el bloque esté dentro del tamaño del file
     snprintf(path, sizeof(path), "%s/files/%s/%s/metadata.config", punto_montaje_global, nombre_file, nombre_tag);
     t_config* metadata = config_create(path);
     if (!metadata) {
@@ -898,7 +900,7 @@ int leer_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_m
         return -1;
     }
 
-    if (nro_bloque * block_size >= config_get_int_value(metadata, "tamanio")) {
+    if (nro_bloque * block_size >= config_get_int_value(metadata, "TAMAÑO")) {
         config_destroy(metadata);
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: Operación fuera de límite en %s:%s - Bloque %d",
@@ -1095,7 +1097,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         mkdir(path, 0777);
 
         // Crear bloques físicos
-        log_debug(logger, "## Creando %d bloques físicos de tamanio %d bytes", n_bloques, block_size);
+        log_debug(logger, "## Creando %d bloques físicos de tamaño %d bytes", n_bloques, block_size);
 
         // Primero creamos el bloque 0 y lo llenamos de '0's
         char bloque0_path[2048];
@@ -1125,7 +1127,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
                 abort();
             }
 
-            // Asegura que el bloque tenga el tamanio correcto
+            // Asegura que el bloque tenga el tamaño correcto
             ftruncate(fd_bloque, block_size);
             close(fd_bloque);
         }
@@ -1154,7 +1156,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
         }
 
         ftruncate(fd_bitmap, bitmap_bytes);
-        log_debug(logger, "## Archivo bitmap.bin creado con tamanio %zu bytes", bitmap_bytes);
+        log_debug(logger, "## Archivo bitmap.bin creado con tamaño %zu bytes", bitmap_bytes);
 
         *bitmap_ptr = mmap(NULL, bitmap_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd_bitmap, 0);
         if (*bitmap_ptr == MAP_FAILED) {
@@ -1215,7 +1217,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
             abort();
         }
 
-        config_set_value(metadata, "tamanio", "0");
+        config_set_value(metadata, "TAMAÑO", "0");
         config_set_value(metadata, "BLOCKS", "[0]");
         config_set_value(metadata, "ESTADO", "WORK_IN_PROGRESS");
         config_save(metadata);

@@ -272,12 +272,12 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
     t_respuesta_operacion respuesta_operacion = OPERACION_OK;
     switch (instruccion) {
         case CREAR_ARCHIVO:
-            instruccion_create(parametros, conexion_storage, logger);
+            instruccion_create(parametros, conexion_storage, logger, query_id);
             respuesta_operacion = esperar_respuesta_storage(conexion_storage, logger);
             break;
 
         case TRUNCAR_ARCHIVO:
-            instruccion_truncate(parametros, conexion_storage, block_size_storage, logger);
+            instruccion_truncate(parametros, conexion_storage, block_size_storage, logger, query_id);
             respuesta_operacion = esperar_respuesta_storage(conexion_storage, logger);
             break;
 
@@ -291,7 +291,7 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
         
 
         case CREAR_TAG:
-            instruccion_tag(parametros, conexion_storage, logger);
+            instruccion_tag(parametros, conexion_storage, logger, query_id);
             respuesta_operacion = esperar_respuesta_storage(conexion_storage, logger);
             break;
 
@@ -301,11 +301,11 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
             break;
 
         case FLUSH:
-            respuesta_operacion = instruccion_flush(parametros, conexion_storage, tablas_paginas, marcos, block_size_storage, logger);
+            respuesta_operacion = instruccion_flush(parametros, conexion_storage, tablas_paginas, marcos, block_size_storage, logger, query_id);
             break;
 
         case ELIMINAR_ARCHIVO:
-            instruccion_delete(parametros, conexion_storage, logger);
+            instruccion_delete(parametros, conexion_storage, logger, query_id);
             respuesta_operacion = esperar_respuesta_storage(conexion_storage, logger);
             break;
 
@@ -320,7 +320,7 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
     return respuesta_operacion;
 }
 
-void instruccion_create(char* parametros, int conexion_storage, t_log* logger) {
+void instruccion_create(char* parametros, int conexion_storage, t_log* logger, int id_query) {
     t_operacion operacion = CREAR_ARCHIVO; 
     //char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
@@ -333,6 +333,7 @@ void instruccion_create(char* parametros, int conexion_storage, t_log* logger) {
     nombre_file = strdup(parametros);
     tag = strdup(dos_puntos + 1);
     agregar_a_paquete(paquete, &operacion, sizeof(int));
+    agregar_a_paquete(paquete, &id_query, sizeof(int));
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
     agregar_a_paquete(paquete, tag, strlen(tag)+1);
     enviar_paquete(paquete, conexion_storage);
@@ -342,33 +343,35 @@ void instruccion_create(char* parametros, int conexion_storage, t_log* logger) {
     free(tag);
 }
 
-void instruccion_truncate(char* parametros, int conexion_storage, int block_size_storage, t_log* logger) {
+void instruccion_truncate(char* parametros, int conexion_storage, int block_size_storage, t_log* logger, int id_query) {
     t_operacion operacion = TRUNCAR_ARCHIVO; 
     int contador_parametros = 0;
     char* parametro = strtok(parametros," ");
+    //log_debug(logger, "Parametro: %s", parametro);
     contador_parametros++;
     t_paquete* paquete = crear_paquete();
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &id_query, sizeof(int));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
     int tamanio;
+    parametro = strtok(NULL," ");
+    //log_debug(logger, "Parametro: %s", parametro);
     while(parametro !=NULL && contador_parametros < 3){
-        parametro = strtok(NULL," ");
         contador_parametros++;
-        dos_puntos = strchr(parametro, ':');
+        dos_puntos = strchr(parametros, ':');
 
         if (dos_puntos != NULL) {
             *dos_puntos = '\0';
             nombre_file = strdup(parametros);
             tag = strdup(dos_puntos + 1);
             agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
-            agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
-            free(tag);
+            agregar_a_paquete(paquete, tag, strlen(tag)+1);
         }
         else {
             tamanio = atoi(parametro);
-            if (contador_parametros == 2 && tamanio % block_size_storage == 0) {
+            if (contador_parametros == 3 && tamanio % block_size_storage == 0) {
                 agregar_a_paquete(paquete, &tamanio, sizeof(int));
             } else {
                 log_error(logger, "## El tamaño a truncar no es multiplo del tamaño de bloque");
@@ -380,9 +383,10 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
     log_debug(logger, "## Se envia a Storage un mensaje para truncar el File:Tag %s:%s a %d bytes", nombre_file, tag, tamanio);
     eliminar_paquete(paquete);
     free(nombre_file);
+    free(tag);
 }
 
-void instruccion_delete(char* parametros, int conexion_storage, t_log* logger) {
+void instruccion_delete(char* parametros, int conexion_storage, t_log* logger, int id_query) {
     t_operacion operacion = ELIMINAR_ARCHIVO; 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
@@ -394,8 +398,9 @@ void instruccion_delete(char* parametros, int conexion_storage, t_log* logger) {
     *dos_puntos = '\0';
     tag = strdup(dos_puntos + 1);
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &id_query, sizeof(int));
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
-    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(tag)+1);
     enviar_paquete(paquete, conexion_storage);
     log_debug(logger, "## Se envia a Storage un mensaje para borrar el Tag %s del File %s", tag, nombre_file);
     eliminar_paquete(paquete);
@@ -403,7 +408,7 @@ void instruccion_delete(char* parametros, int conexion_storage, t_log* logger) {
     free(tag);
 }
 
-void instruccion_tag(char* parametros, int conexion_storage, t_log* logger) {
+void instruccion_tag(char* parametros, int conexion_storage, t_log* logger, int id_query) {
     t_operacion operacion = CREAR_TAG;
     t_paquete* paquete;
     char* token;
@@ -413,6 +418,7 @@ void instruccion_tag(char* parametros, int conexion_storage, t_log* logger) {
 
     paquete = crear_paquete();
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &id_query, sizeof(int));
 
     token = strtok(parametros, " ");
 
@@ -440,6 +446,7 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
     char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &query_id, sizeof(int));
     char* nombre_file;
     char* tag;
     char* dos_puntos;
@@ -454,7 +461,7 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
     log_debug(logger, "## Se flushea el File:Tag %s:%s antes de commitearlo", nombre_file, tag);
 
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
-    agregar_a_paquete(paquete, tag, strlen(nombre_file)+1);
+    agregar_a_paquete(paquete, tag, strlen(tag)+1);
     enviar_paquete(paquete, conexion_storage);
     log_debug(logger, "## Se envia un mensaje a Storage para commitear el File:Tag %s:%s", nombre_file, tag);
     eliminar_paquete(paquete);
@@ -491,6 +498,8 @@ t_operacion obtener_operacion_enum(char* instruccion) {
         return ESCRIBIR_BLOQUE;
     } else if (strcmp(instruccion, "READ") == 0) {
         return LEER_BLOQUE;
+    } else if (strcmp(instruccion, "FLUSH") == 0) {
+        return FLUSH;
     } else if (strcmp(instruccion, "END") == 0) {
         return FIN_QUERY;
     } else {
@@ -644,12 +653,12 @@ t_respuesta_operacion instruccion_write(char* parametros, int conexion_storage, 
     return respuesta;
 }
 
-t_respuesta_operacion instruccion_flush(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos, int tamanio_pagina, t_log* logger) {
+t_respuesta_operacion instruccion_flush(char* parametros, int conexion_storage, t_list* tablas_paginas, t_list* marcos, int tamanio_pagina, t_log* logger, int id_query) {
     char* parametro = strtok(parametros," ");
     char* nombre_file;
     char* tag;
     char* dos_puntos;
-    parametro = strtok(NULL," ");
+    //parametro = strtok(NULL," ");
     dos_puntos = strchr(parametro, ':');
     *dos_puntos = '\0';
     nombre_file = strdup(parametros);
@@ -658,7 +667,7 @@ t_respuesta_operacion instruccion_flush(char* parametros, int conexion_storage, 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas, logger);
 
     log_debug(logger, "## Se flushea el File:Tag %s:%s", nombre_file, tag);
-    t_respuesta_operacion respuesta = flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, -1, logger); // query_id es -1 porque flusheamos todo un file/tag, sin importar que query lo tenga
+    t_respuesta_operacion respuesta = flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, id_query, logger);
     free(nombre_file);
     free(tag);
 
