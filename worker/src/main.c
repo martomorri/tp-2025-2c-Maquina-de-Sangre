@@ -224,6 +224,7 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
             t_paquete* paquete = crear_paquete();
             t_operacion operacion_desalojar = QUERY_DESALOJADA;
             agregar_a_paquete(paquete, &operacion_desalojar, sizeof(t_operacion));
+            agregar_a_paquete(paquete, &id_query, sizeof(int));
             agregar_a_paquete(paquete, &program_counter, sizeof(int));
             enviar_paquete(paquete, conexion_master);
             eliminar_paquete(paquete);
@@ -246,13 +247,13 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
 
             log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", *id_query, program_counter, instruccion);
 
-            t_operacion operacion = obtener_operacion_enum(instruccion);
+            t_operacion operacion = obtener_operacion_enum(instruccion, logger);
             respuesta_operacion = ejecutar_instruccion(operacion, parametros, conexion_storage, conexion_master, block_size_storage, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero, logger, *id_query);
 
             log_info(logger, "## Query %d: - Instrucción realizada: %s", *id_query, instruccion);
 
             if (respuesta_operacion != OPERACION_OK) {
-                printf("Error al ejecutar instrucción %d\n", program_counter);
+                log_error(logger, "## Error al ejecutar instrucción %d", program_counter);
                 t_paquete* paquete = crear_paquete();
                 agregar_a_paquete(paquete, &respuesta_operacion, sizeof(t_respuesta_operacion));
                 agregar_a_paquete(paquete, id_query, sizeof(int));
@@ -310,7 +311,12 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
             break;
 
         case FIN_QUERY:
-            enviar_int(FIN_QUERY, conexion_master);
+            t_paquete* paquete = crear_paquete();
+            t_operacion op = FIN_QUERY;
+            agregar_a_paquete(paquete, &op, sizeof(t_operacion));
+            agregar_a_paquete(paquete, &query_id, sizeof(int));
+            enviar_paquete(paquete, conexion_master);
+            eliminar_paquete(paquete);
             break;
 
         default:
@@ -383,14 +389,14 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
 }
 
 void instruccion_delete(char* parametros, int conexion_storage, t_log* logger, int id_query) {
-    t_operacion operacion = ELIMINAR_ARCHIVO; 
-    char* parametro = strtok(parametros," ");
+    t_operacion operacion = ELIMINAR_ARCHIVO;
     t_paquete* paquete = crear_paquete();
-    char* nombre_file = strdup(parametros);
+    char* nombre_file;
     char* tag;
     char* dos_puntos;
-    dos_puntos = strchr(parametro, ':');
+    dos_puntos = strchr(parametros, ':');
     *dos_puntos = '\0';
+    nombre_file = strdup(parametros);
     tag = strdup(dos_puntos + 1);
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
     agregar_a_paquete(paquete, &id_query, sizeof(int));
@@ -405,35 +411,53 @@ void instruccion_delete(char* parametros, int conexion_storage, t_log* logger, i
 
 void instruccion_tag(char* parametros, int conexion_storage, t_log* logger, int id_query) {
     t_operacion operacion = CREAR_TAG;
-    t_paquete* paquete;
-    char* token;
-    char* dos_puntos;
-    char* nombre_file;
-    char* tag;
+    t_paquete* paquete = crear_paquete();
 
-    paquete = crear_paquete();
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
     agregar_a_paquete(paquete, &id_query, sizeof(int));
 
-    token = strtok(parametros, " ");
+    char* token = strtok(parametros, " ");
 
-    while (token != NULL) {
-        dos_puntos = strchr(token, ':');
+    char *file_origen = NULL, *tag_origen = NULL;
+    char *file_destino = NULL, *tag_destino = NULL;
+
+    int contador = 0;
+
+    while (token != NULL && contador < 2) {
+
+        char* dos_puntos = strchr(token, ':');
         *dos_puntos = '\0';
-        nombre_file = strdup(token);
-        tag = strdup(dos_puntos + 1);
 
-        agregar_a_paquete(paquete, nombre_file, strlen(nombre_file) + 1);
+        char* file = strdup(token);
+        char* tag  = strdup(dos_puntos + 1);
+
+        agregar_a_paquete(paquete, file, strlen(file) + 1);
         agregar_a_paquete(paquete, tag, strlen(tag) + 1);
 
+        if (contador == 0) {
+            file_origen = strdup(file);
+            tag_origen  = strdup(tag);
+        } else {
+            file_destino = strdup(file);
+            tag_destino  = strdup(tag);
+        }
+
+        free(file);
+        free(tag);
+
         token = strtok(NULL, " ");
+        contador++;
     }
 
+    log_debug(logger, "## Se envia un mensaje a Storage para crear el Tag %s:%s desde %s:%s", file_destino, tag_destino, file_origen, tag_origen);
+
     enviar_paquete(paquete, conexion_storage);
-    log_debug(logger, "## Se envia un mensaje a Storage para crear el Tag %s del File %s", tag, nombre_file);
     eliminar_paquete(paquete);
-    free(nombre_file);
-    free(tag);
+
+    free(file_origen);
+    free(tag_origen);
+    free(file_destino);
+    free(tag_destino);
 }
 
 void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, t_list* tablas_paginas, int tamanio_pagina, int query_id, t_log* logger) {
@@ -466,7 +490,7 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
 t_respuesta_operacion esperar_respuesta_storage(int conexion_storage, t_log* logger) {
 
     int cod_op = recibir_operacion(conexion_storage);
-    log_debug(logger, "## Operacion recibida: %d", cod_op);
+    // log_debug(logger, "## Operacion recibida: %d", cod_op);
     if (cod_op == -1) {
         log_error(logger, "## Storage desconectado durante la espera de respuesta.");
         abort();
@@ -477,7 +501,7 @@ t_respuesta_operacion esperar_respuesta_storage(int conexion_storage, t_log* log
     return respuesta_de_instruccion;
 }
 
-t_operacion obtener_operacion_enum(char* instruccion) {
+t_operacion obtener_operacion_enum(char* instruccion, t_log* logger) {
     if (strcmp(instruccion, "CREATE") == 0) {
         return CREAR_ARCHIVO;
     } else if (strcmp(instruccion, "TRUNCATE") == 0) {
@@ -497,7 +521,7 @@ t_operacion obtener_operacion_enum(char* instruccion) {
     } else if (strcmp(instruccion, "END") == 0) {
         return FIN_QUERY;
     } else {
-        printf("Operacion desconocida: %s\n", instruccion);
+        log_warning(logger, "## Operacion desconocida: %s", instruccion);
         return -1;
     }
 }
@@ -601,17 +625,18 @@ t_respuesta_operacion instruccion_read(char* parametros, int conexion_storage, i
 
     int a_leer = atoi(token);
 
-    char* buffer = malloc(tamanio_pagina);
+    char* buffer = NULL;
 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas, logger);
 
     t_respuesta_operacion respuesta = leer_de_memoria(marcos, tabla_paginas, a_leer, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero, logger, query_id, &buffer);
-    buffer += '\0';
+    buffer[a_leer] = '\0';
     log_debug(logger, "## Se lee de memoria el File:Tag %s:%s. Contenido: %s", nombre_file, tag, buffer);
 
     t_paquete* paquete = crear_paquete();
     t_operacion operacion = MENSAJE_LECTURA;
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
+    agregar_a_paquete(paquete, &query_id, sizeof(int));
     agregar_a_paquete(paquete, buffer, strlen(buffer) + 1);
     enviar_paquete(paquete, conexion_master);
     eliminar_paquete(paquete);

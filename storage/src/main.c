@@ -157,7 +157,7 @@ void* atender_worker(void* arg)
 
     while (1) {
         cod_op = recibir_operacion(conexion_cliente);
-        log_debug(logger, "## Operacion recibida: %d", cod_op);
+        // log_debug(logger, "## Operacion recibida: %d", cod_op);
         if (cod_op == -1) {
             pthread_mutex_lock(&mutex_clientes);
             list_remove_element(lista_clientes, cliente);
@@ -515,6 +515,7 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     }
 
     // Validar que el tag origen exista
+    sprintf(path_origen, "%s/files/%s/%s", punto_montaje_global, nombre_file, tag_origen);
     if (access(path_origen, F_OK) != 0) {
         pthread_mutex_unlock(&mutex_fs);
         log_error(logger, "## Error: Tag origen %s:%s inexistente", nombre_file, tag_origen);
@@ -533,9 +534,9 @@ int crear_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mon
     }
 
     // Copiar directorio origen a destino
-    if (copiar_directorio(path_origen, path_destino) != 0) {
+    if (clonar_tag_con_hardlinks(path_origen, path_destino) != 0) {
         pthread_mutex_unlock(&mutex_fs);
-        log_error(logger, "## Error copiando el tag %s -> %s", tag_origen, tag_destino);
+        log_error(logger, "## Error clonando tag %s -> %s", tag_origen, tag_destino);
         free(path_origen);
         free(path_destino);
         return -1;
@@ -834,6 +835,63 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
             return ERROR_ESPACIO_INSUFICIENTE;
         }
         pthread_mutex_unlock(&mutex_bitmap);
+    } else {
+        char path_bloque_fisico[1024];
+        snprintf(path_bloque_fisico, sizeof(path_bloque_fisico),
+                "%s/physical_blocks/block%04d.dat",
+                punto_montaje_global, bloque_fisico_actual);
+
+        struct stat st;
+        if (stat(path_bloque_fisico, &st) == -1) {
+            pthread_mutex_unlock(&mutex_fs);
+            log_error(logger, "## Error obteniendo stat del bloque físico %d", bloque_fisico_actual);
+            return -1;
+        }
+
+        if (st.st_nlink > 1) {
+            // BLOQUE COMPARTIDO: reservamos un bloque fisico nuevo
+            log_debug(logger, "## El bloque físico %d tiene %ld links: Está compartido.", bloque_fisico_actual, st.st_nlink);
+
+            // Reservar nuevo bloque físico
+            pthread_mutex_lock(&mutex_bitmap);
+            int nuevo_bloque = -1;
+
+            for (int i = 0; i < bitarray_get_max_bit(bitmap); i++) {
+                if (!bitarray_test_bit(bitmap, i)) {
+                    bitarray_set_bit(bitmap, i);
+                    msync(bitmap->bitarray, bitarray_get_max_bit(bitmap)/8, MS_SYNC);
+                    nuevo_bloque = i;
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&mutex_bitmap);
+
+            if (nuevo_bloque == -1) {
+                pthread_mutex_unlock(&mutex_fs);
+                string_array_destroy(bloques_array);
+                log_error(logger, "## Error: No hay bloques físicos libres para escribir el bloque lógico %d de %s:%s",
+                        nro_bloque, nombre_file, nombre_tag);
+                return ERROR_ESPACIO_INSUFICIENTE;
+            }
+
+            // Copiar el contenido del bloque original
+            char path_nuevo_fisico[1024];
+            snprintf(path_nuevo_fisico, sizeof(path_nuevo_fisico), "%s/physical_blocks/block%04d.dat", punto_montaje_global, nuevo_bloque);
+
+            // Reemplazar hardlink lógico
+            unlink(path_bloque);
+            log_info(logger, "## %d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                            id_query, nombre_file, nombre_tag, nro_bloque, bloque_fisico_actual);
+            link(path_nuevo_fisico, path_bloque);
+            log_info(logger, "## %d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                         id_query, nombre_file, nombre_tag, nro_bloque, nuevo_bloque);
+
+            // Actualizar metadata
+            char* old = string_array_replace(bloques_array, nro_bloque, string_itoa(nuevo_bloque));
+            free(old);
+
+            bloque_fisico_actual = nuevo_bloque;
+        }
     }
 
     char* joined = string_array_join_with(bloques_array, ","); // "17,2,5,10,8"
@@ -1009,6 +1067,7 @@ int eliminar_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_
         }
     }
 
+    string_array_destroy(bloques_array);
     config_destroy(metadata);
 
     // Eliminar directorio del tag
@@ -1029,6 +1088,63 @@ char* string_array_join_with(char** array, char* separator) {
         string_append(&result, array[i]);
     }
     return result;
+}
+
+int clonar_tag_con_hardlinks(const char* origen, const char* destino)
+{
+    // Crear el directorio del tag destino
+    if (mkdir(destino, 0777) != 0) {
+        return -1;
+    }
+
+    // Copiar metadata.config (solo copiar, NO linkear)
+    char src_meta[1024];
+    char dst_meta[1024];
+
+    snprintf(src_meta, sizeof(src_meta), "%s/metadata.config", origen);
+    snprintf(dst_meta, sizeof(dst_meta), "%s/metadata.config", destino);
+
+    if (copiar_archivo(src_meta, dst_meta) != 0) {
+        return -1;
+    }
+
+    // Crear logical_blocks/ en destino
+    char src_blocks[1024];
+    char dst_blocks[1024];
+
+    snprintf(src_blocks, sizeof(src_blocks), "%s/logical_blocks", origen);
+    snprintf(dst_blocks, sizeof(dst_blocks), "%s/logical_blocks", destino);
+
+    if (mkdir(dst_blocks, 0777) != 0) {
+        return -1;
+    }
+
+    // Recorrer logical_blocks origen y linkear cada archivo
+    DIR* dir = opendir(src_blocks);
+    if (!dir) return -1;
+
+    struct dirent* entry;
+    char src_file[2048];
+    char dst_file[2048];
+
+    while ((entry = readdir(dir)) != NULL) {
+        
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+            continue;
+
+        snprintf(src_file, sizeof(src_file), "%s/%s", src_blocks, entry->d_name);
+        snprintf(dst_file, sizeof(dst_file), "%s/%s", dst_blocks, entry->d_name);
+
+        // Crear hardlink del bloque lógico
+        if (link(src_file, dst_file) != 0) {
+            printf("Error creando hardlink entre %s y %s\n", src_file, dst_file);
+            closedir(dir);
+            return -1;
+        }
+    }
+
+    closedir(dir);
+    return 0;
 }
 
 int copiar_archivo(const char* origen, const char* destino) {
@@ -1053,36 +1169,6 @@ int copiar_archivo(const char* origen, const char* destino) {
 
     close(fd_src);
     close(fd_dst);
-    return 0;
-}
-
-int copiar_directorio(const char* origen, const char* destino) {
-    mkdir(destino, 0777);
-
-    DIR* dir = opendir(origen);
-    if (!dir) return -1;
-
-    struct dirent* entry;
-    char path_origen[1024], path_destino[1024];
-
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-            continue;
-
-        snprintf(path_origen, sizeof(path_origen), "%s/%s", origen, entry->d_name);
-        snprintf(path_destino, sizeof(path_destino), "%s/%s", destino, entry->d_name);
-
-        struct stat st;
-        stat(path_origen, &st);
-
-        if (S_ISDIR(st.st_mode)) {
-            copiar_directorio(path_origen, path_destino);
-        } else {
-            copiar_archivo(path_origen, path_destino);
-        }
-    }
-
-    closedir(dir);
     return 0;
 }
 

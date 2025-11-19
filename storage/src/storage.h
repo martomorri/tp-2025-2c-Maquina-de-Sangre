@@ -33,8 +33,8 @@ int escribir_bloque(int, int, t_log*, char*, int, int, t_bitarray*, char*, char*
 int leer_bloque(int, int, t_log*, char*, char*, char*, int, int, char*);
 int eliminar_tag(int, int, t_log*, char*, t_bitarray*, char*, char*);
 char* string_array_join_with(char**, char*);
+int clonar_tag_con_hardlinks(const char*, const char*);
 int copiar_archivo(const char*, const char*);
-int copiar_directorio(const char*, const char*);
 void inicializar_fs(int, char*, int, int, t_bitarray**, void**, t_log*);
 void limpiar_fs(char*, t_log*);
 int limpiar_directorio(char*);

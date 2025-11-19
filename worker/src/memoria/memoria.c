@@ -167,7 +167,10 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
 
             t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger, query_id, tamanio_pagina);
 
-            if (*contenido == NULL) return respuesta;
+            if (*contenido == NULL) {
+                free(buffer_destino);
+                return respuesta;
+            }
 
             if (pagina == NULL)
                 pagina = nueva_entrada(tabla_paginas, num_pagina, logger);
@@ -177,7 +180,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
         else
         {
             log_info(logger,
-                      "Query %d: - Memoria Hit - File: %s - Tag: %s - Pagina: %d",
+                      "## Query %d: - Memoria Hit - File: %s - Tag: %s - Pagina: %d",
                       query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
         }
 
@@ -190,7 +193,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
         puntero_escritura += bytes_a_leer;
 
         log_info(logger,
-                 "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
+                 "## Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
                  query_id, direccion_fisica, bytes_a_leer, marco->inicio_marco + desplazamiento);
 
         if (string_equals_ignore_case(algoritmo, "lru"))
@@ -205,6 +208,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
     }
 
     *puntero_escritura = '\0';
+    *contenido = buffer_destino;
     return OPERACION_OK;
 }
 
@@ -595,6 +599,7 @@ void asignar_marco(t_list *marcos, t_list *tablas_paginas, t_tabla_paginas *tabl
             log_error(logger, "## Error: no se pudo realizar el reemplazo");
         }
         marco_cargado = reemplazo->marco_nuevo;
+        liberar_reemplazo(reemplazo);
     }
 
     memset(marco_cargado->inicio_marco, 0, tamanio_pagina);
@@ -652,4 +657,8 @@ t_reemplazo* reemplazar_pagina(t_list *marcos, char *algoritmo, t_list *tablas_p
 
     // Retornar la info del reemplazo
     return victima;
+}
+
+void liberar_reemplazo(t_reemplazo* reemplazo) {
+    free(reemplazo);
 }
