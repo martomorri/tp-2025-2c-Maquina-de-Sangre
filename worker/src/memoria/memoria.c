@@ -165,7 +165,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
                       "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
                       query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
 
-            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger, query_id);
+            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger, query_id, tamanio_pagina);
 
             if (*contenido == NULL) return respuesta;
 
@@ -219,7 +219,7 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
     int bytes_a_escribir;
 
     char *buffer = contenido_a_escribir;
-    char *contenido = malloc(tamanio_pagina);
+    char *contenido = NULL;
 
     t_entrada_pagina *pagina;
     t_marco_pagina *marco;
@@ -234,7 +234,7 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
         {
             log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
 
-            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, &contenido, logger, query_id);
+            t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, &contenido, logger, query_id, tamanio_pagina);
 
             if (contenido == NULL) return respuesta;
 
@@ -252,7 +252,7 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
 
         int direccion_fisica = pagina->id_marco * tamanio_pagina + desplazamiento;
         log_info(logger,
-                 "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s",
+                 "## Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s",
                  query_id, direccion_fisica, bytes_a_escribir, buffer);
 
         cambiar_bit_sucio(tabla_paginas, num_pagina, 1, logger);
@@ -274,10 +274,12 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
         espacio_disponible = tamanio_pagina;
     }
 
+    if(contenido) free(contenido);
+
     return OPERACION_OK;
 }
 
-t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicitada, int conexion_storage, char** contenido, t_log* logger, int id_query)
+t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicitada, int conexion_storage, char** contenido, t_log* logger, int id_query, int block_size)
 {
     t_paquete *paquete = crear_paquete();
     t_operacion operacion = LEER_BLOQUE;
@@ -302,8 +304,13 @@ t_respuesta_operacion pedir_pagina(char *file, char *tag, int num_pagina_solicit
 
     if (respuesta == OPERACION_OK) {
         char* cont = list_get(paquete_recibido, 1);
-        log_debug(logger, "## El contenido de la pagina %d se leyo correctamente: %s", num_pagina_solicitada, cont);
-        *contenido = strdup(cont);
+        char* c = malloc(block_size + 1);
+        memcpy(c, cont, block_size);
+        c[block_size] = '\0';
+        log_debug(logger, "## El contenido de la pagina %d se leyo correctamente: %s", num_pagina_solicitada, c);
+        free(c);
+        *contenido = malloc(block_size);
+        memcpy(*contenido, cont, block_size);
     }
     else *contenido = NULL;
 

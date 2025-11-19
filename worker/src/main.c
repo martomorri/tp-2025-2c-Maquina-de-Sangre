@@ -322,12 +322,10 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
 
 void instruccion_create(char* parametros, int conexion_storage, t_log* logger, int id_query) {
     t_operacion operacion = CREAR_ARCHIVO; 
-    //char* parametro = strtok(parametros," ");
     t_paquete* paquete = crear_paquete();
     char* nombre_file;
     char* tag;
     char* dos_puntos;
-    //parametro = strtok(NULL," ");
     dos_puntos = strchr(parametros, ':');
     *dos_puntos = '\0';
     nombre_file = strdup(parametros);
@@ -347,7 +345,6 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
     t_operacion operacion = TRUNCAR_ARCHIVO; 
     int contador_parametros = 0;
     char* parametro = strtok(parametros," ");
-    //log_debug(logger, "Parametro: %s", parametro);
     contador_parametros++;
     t_paquete* paquete = crear_paquete();
     agregar_a_paquete(paquete, &operacion, sizeof(t_operacion));
@@ -357,7 +354,6 @@ void instruccion_truncate(char* parametros, int conexion_storage, int block_size
     char* dos_puntos;
     int tamanio;
     parametro = strtok(NULL," ");
-    //log_debug(logger, "Parametro: %s", parametro);
     while(parametro !=NULL && contador_parametros < 3){
         contador_parametros++;
         dos_puntos = strchr(parametros, ':');
@@ -393,7 +389,6 @@ void instruccion_delete(char* parametros, int conexion_storage, t_log* logger, i
     char* nombre_file = strdup(parametros);
     char* tag;
     char* dos_puntos;
-    parametro = strtok(NULL," ");
     dos_puntos = strchr(parametro, ':');
     *dos_puntos = '\0';
     tag = strdup(dos_puntos + 1);
@@ -450,7 +445,6 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
     char* nombre_file;
     char* tag;
     char* dos_puntos;
-    parametro = strtok(NULL," ");
     dos_puntos = strchr(parametro, ':');
     *dos_puntos = '\0';
     nombre_file = strdup(parametros);

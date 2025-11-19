@@ -165,19 +165,14 @@ void* planificador(void* arg) {
             query->estado = EXEC;
             enviar_query(cliente_w->conexion, *query);
             log_info(logger, "## Se envía la Query %d al Worker %d", query->id, worker->id_worker);
-
-            pthread_mutex_unlock(&mutex_ready_queue);
-            pthread_mutex_unlock(&mutex_clientes);
-            pthread_mutex_unlock(&mutex_workers);
-            pthread_mutex_unlock(&mutex_queries);
         } else {
             log_error(logger, "## No se pudo enviar la Query %d", query->id);
-
-            pthread_mutex_unlock(&mutex_ready_queue);
-            pthread_mutex_unlock(&mutex_clientes);
-            pthread_mutex_unlock(&mutex_workers);
-            pthread_mutex_unlock(&mutex_queries);
         }
+
+        pthread_mutex_unlock(&mutex_ready_queue);
+        pthread_mutex_unlock(&mutex_clientes);
+        pthread_mutex_unlock(&mutex_workers);
+        pthread_mutex_unlock(&mutex_queries);
     }
 }
 
@@ -579,11 +574,20 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_queue* 
 
     while(1) {
         int cod_op = recibir_operacion(conexion_worker);
+        log_debug(logger, "## Operacion recibida: %d", cod_op);
 
         if (cod_op == -1) {
             t_query* query_afectada = NULL;
 
+            pthread_mutex_lock(&mutex_queries);
+            pthread_mutex_lock(&mutex_workers);
+            pthread_mutex_lock(&mutex_clientes);
+            pthread_mutex_lock(&mutex_ready_queue);
             query_afectada = buscar_query_en_worker(lista_queries, worker);
+            pthread_mutex_unlock(&mutex_ready_queue);
+            pthread_mutex_unlock(&mutex_clientes);
+            pthread_mutex_unlock(&mutex_workers);
+            pthread_mutex_unlock(&mutex_queries);
 
             if (query_afectada != NULL) {
                 pthread_mutex_lock(&mutex_queries);
@@ -772,20 +776,13 @@ bool esta_ready(void* elem) {
 
 t_query* buscar_query_en_worker(t_list* lista_queries, t_worker* worker)
 {
-    pthread_mutex_lock(&mutex_queries);
-    pthread_mutex_lock(&mutex_workers);
-    pthread_mutex_lock(&mutex_clientes);
-    pthread_mutex_lock(&mutex_ready_queue);
     for (int i = 0; i < list_size(lista_queries); i++) {
         t_query* q = list_get(lista_queries, i);
         if (q->id == worker->id_query) {
             return q;
         }
     }
-    pthread_mutex_unlock(&mutex_ready_queue);
-    pthread_mutex_unlock(&mutex_clientes);
-    pthread_mutex_unlock(&mutex_workers);
-    pthread_mutex_unlock(&mutex_queries);
+
     return NULL;
 }
 

@@ -54,7 +54,7 @@ t_entrada_pagina* nueva_entrada(t_tabla_paginas*, int, t_log*);
 void cambiar_bit_sucio(t_tabla_paginas*, int, int, t_log*);
 void cambiar_bit_presencia(t_tabla_paginas*, int, int, t_log*);
 t_respuesta_operacion leer_de_memoria(t_list*, t_tabla_paginas*, int, int, int, int, int, int, char*, t_list*, t_puntero*, t_log*, int, char**);
-t_respuesta_operacion pedir_pagina(char*, char*, int, int, char**, t_log*, int);
+t_respuesta_operacion pedir_pagina(char*, char*, int, int, char**, t_log*, int, int);
 t_respuesta_operacion escribir_en_memoria(t_list*, t_tabla_paginas*, char*, int, int, int, int, int, char*, t_list*, t_puntero*, t_log*, int);
 void asignar_marco(t_list*, t_list*, t_tabla_paginas*, t_entrada_pagina*, char*, t_log*, int, int, int, char*, t_puntero*, int);
 t_marco_pagina* obtener_marco_libre(t_list*, int, t_log*);

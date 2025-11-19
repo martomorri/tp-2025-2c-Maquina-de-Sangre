@@ -94,28 +94,27 @@ void esperar_respuesta_master(int conexion_master, t_log* logger)
             break;
         }
 
-        switch (cod_op)
-        {
-            case PAQUETE:
-                t_list* paquete = recibir_paquete(conexion_master);
-                char* archivo = list_get(paquete, 0);
-                char* contenido = list_get(paquete, 1);
-                log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo, contenido);
+        else if (cod_op == PAQUETE) {
+            t_list* paquete = recibir_paquete(conexion_master);
+            char* archivo = list_get(paquete, 0);
+            char* contenido = list_get(paquete, 1);
+            log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo, contenido);
 
-                list_destroy_and_destroy_elements(paquete, free);
-                break;
+            list_destroy_and_destroy_elements(paquete, free);
+        }
 
-            case MENSAJE:
-                char* motivo = recibir_mensaje(conexion_master);
-                log_info(logger, "## Query Finalizada - %s", motivo);
+        else if (cod_op == MENSAJE) {
+            char* motivo = recibir_mensaje(conexion_master);
+            log_info(logger, "## Query Finalizada - %s", motivo);
 
-                free(motivo);
-                break;
-            
-            default:
-                log_warning(logger, "Operacion desconocida: %d", cod_op);
-                close(conexion_master);
-                break;
+            free(motivo);
+            break;
+        }
+
+        else {
+            log_warning(logger, "## Operacion desconocida: %d", cod_op);
+            close(conexion_master);
+            break;
         }
     }
 }

@@ -662,15 +662,19 @@ int commit_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mo
             char* bloque = config_get_string_value(hash_index, hash);
             int bloque_fisico_confirmado = atoi(bloque + 5); // blockXXXX -> XXXX
 
+            if (atoi(bloque) == bloque_fisico_actual) break;
+
             // Cambiar el hardlink del bloque lógico al bloque físico existente
             // Libero el bloque físico actual si ya no tiene más links
             unlink(path_bloque);
             log_debug(logger, "## Se elimina el hard link lógico %s para reasignarlo", path_bloque);
 
-            snprintf(path_bloque, sizeof(path_bloque), "%s/physical_blocks/block%04d.dat",
+            char path_bloque_fisico[1024];
+            snprintf(path_bloque_fisico, sizeof(path_bloque_fisico), "%s/physical_blocks/block%04d.dat",
                     punto_montaje_global, bloque_fisico_actual);
+
             struct stat st;
-            if (stat(path_bloque, &st) == 0 && st.st_nlink == 1) {
+            if (stat(path_bloque_fisico, &st) == 0 && st.st_nlink == 1) {
                 log_debug(logger, "## El bloque físico %d ya no tiene links restantes", bloque_fisico_actual);
                 
                 pthread_mutex_lock(&mutex_bitmap);
@@ -682,7 +686,6 @@ int commit_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_mo
                         id_query, bloque_fisico_actual);
             }
             
-            char path_bloque_fisico[1024];
             snprintf(path_bloque_fisico, sizeof(path_bloque_fisico), "%s/physical_blocks/%s.dat", punto_montaje_global, bloque);
             if (link(path_bloque_fisico, path_bloque) == -1) {
                 pthread_mutex_unlock(&mutex_fs);
@@ -779,7 +782,7 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
     char** bloques_array = config_get_array_value(metadata, "BLOCKS");
 
     char path_bloque[1024];
-    snprintf(path, sizeof(path), "%s/files/%s/%s/logical_blocks/%06d.dat",
+    snprintf(path_bloque, sizeof(path_bloque), "%s/files/%s/%s/logical_blocks/%06d.dat",
             punto_montaje_global, nombre_file, nombre_tag, nro_bloque);
 
     // Reservar bloque fisico si el bloque aun no fue escrito (ya que todos los bloques logicos apuntan al bloque 0)
@@ -856,12 +859,12 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
 
     // Sobrescribe desde el inicio
     fseek(f, 0, SEEK_SET);
-    size_t escritos = fwrite(datos, 1, strlen(datos)+1, f);
+    size_t escritos = fwrite(datos, 1, block_size, f);
     fclose(f);
 
     pthread_mutex_unlock(&mutex_fs);
 
-    if (escritos != strlen(datos)+1) {
+    if (escritos != block_size) {
         log_error(logger, "## Error escribiendo bloque físico %d de %s:%s", nro_bloque, nombre_file, nombre_tag);
         return -1;
     }
@@ -923,15 +926,19 @@ int leer_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_m
     // Leer datos
     size_t leidos = fread(contenido, 1, block_size, f);
     fclose(f);
-    log_debug(logger, "## Datos leídos del bloque lógico %d de %s:%s: %s", nro_bloque, nombre_file, nombre_tag, contenido);
-
+    char* c = malloc(block_size + 1);
+    memcpy(c, contenido, block_size);
+    c[block_size] = '\0';
+    log_debug(logger, "## Datos leídos del bloque lógico %d de %s:%s: %s", nro_bloque, nombre_file, nombre_tag, c);
+    free(c);
+    
     pthread_mutex_unlock(&mutex_fs);
-
+    
     if (leidos == 0) {
         log_error(logger, "## Error leyendo bloque lógico %d de %s:%s: no se leyeron datos", nro_bloque, nombre_file, nombre_tag);
         return -1;
     }
-
+    
     log_info(logger, "## %d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", id_query, nombre_file, nombre_tag, nro_bloque);
     return OPERACION_OK;
 }
