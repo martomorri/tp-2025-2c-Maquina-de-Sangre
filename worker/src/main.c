@@ -5,6 +5,7 @@
 
 pthread_mutex_t mutex_flag_desalojo;
 sem_t query_nueva;
+sem_t esta_libre;
 int* flag_desalojo;
 t_query_id_path* query;
 
@@ -12,6 +13,7 @@ int main(int argc, char* argv[]) {
     flag_desalojo = malloc(sizeof(int));
     *flag_desalojo = 0;
     query = malloc(sizeof(t_query_id_path));
+    query->path = NULL;
 
     if (argc-1 != NUM_ARGS) {
         printf("El numero de argumentos es incorrecto. Llegaron %d argumentos\n", argc);
@@ -66,6 +68,10 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "## Worker %d se conecto con Master", id_worker);
 
+    sem_init(&query_nueva, 0, 0);
+    sem_init(&esta_libre, 0, 1);
+
+    sem_wait(&esta_libre);
     handshake_master(conexion_master, MODULO_WORKER, id_worker, logger);
 
     // printf("Path queries: %s, path de la query: %s\n", path_queries, query->path);
@@ -87,14 +93,9 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&mutex_flag_desalojo, NULL);
     pthread_t hilo_desalojo;
 
-    t_args_desalojo* info_desalojo = malloc(sizeof(t_args_desalojo));
+    t_args_mensajes_master* info_desalojo = malloc(sizeof(t_args_mensajes_master));
     info_desalojo->conexion_master = conexion_master;
     info_desalojo->logger = logger;
-    info_desalojo->marcos = marcos;
-    info_desalojo->conexion_storage = conexion_storage;
-    info_desalojo->tablas_paginas = tablas_paginas;
-    info_desalojo->tamanio_pagina = block_size_storage;
-    info_desalojo->query_id = query->id;
 
     pthread_create(&hilo_desalojo, NULL, esperar_mensaje_master, info_desalojo);
     pthread_detach(hilo_desalojo);
@@ -102,7 +103,6 @@ int main(int argc, char* argv[]) {
     
     ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, &(query->id), query->program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero);
 
-    free(query->path);
     free(full_path_query);
     list_destroy_and_destroy_elements(query_parseada, free);
     
@@ -117,6 +117,8 @@ int main(int argc, char* argv[]) {
     free(flag_desalojo);
     free(query->path);
     free(query);
+    sem_destroy(&query_nueva);
+    sem_destroy(&esta_libre);
     
     return 0;
 }
@@ -149,8 +151,8 @@ void handshake_master(int conexion, t_modulo modulo, int id_worker, t_log* logge
 
     query->id = query_id;
     query->program_counter = program_counter;
+    if (query->path != NULL) free(query->path);
     query->path = strdup(path_query);
-
 
     list_destroy_and_destroy_elements(lista, free);
 }
@@ -221,14 +223,23 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
 
         if (hay_desalojo) {
             log_debug(logger, "## Se recibio un desalojo de la query %d", *id_query);
+            t_tabla_paginas* tabla_paginas;
+            for(int i=0; i < list_size(tablas_paginas); i++) {
+                tabla_paginas = list_get(tablas_paginas, i);
+                flushear_filetag(marcos, tabla_paginas, conexion_storage, block_size_storage, *id_query, logger);
+                log_debug(logger, "## Se flushean todos los File:Tags de la query %d previo a su desalojo", *id_query);
+            }
             t_paquete* paquete = crear_paquete();
             t_operacion operacion_desalojar = QUERY_DESALOJADA;
             agregar_a_paquete(paquete, &operacion_desalojar, sizeof(t_operacion));
-            agregar_a_paquete(paquete, &id_query, sizeof(int));
+            agregar_a_paquete(paquete, id_query, sizeof(int));
             agregar_a_paquete(paquete, &program_counter, sizeof(int));
             enviar_paquete(paquete, conexion_master);
             eliminar_paquete(paquete);
             log_info(logger, "## Query %d: Desalojada por pedido del Master", *id_query);
+            pthread_mutex_lock(&mutex_flag_desalojo);
+            *flag_desalojo = 0;
+            pthread_mutex_unlock(&mutex_flag_desalojo);
             break;
         } else {
             instruccion_completa = list_get(query_parseada, program_counter);
@@ -527,29 +538,24 @@ t_operacion obtener_operacion_enum(char* instruccion, t_log* logger) {
 }
 
 void* esperar_mensaje_master(void* arg) {
-    t_args_desalojo* args = (t_args_desalojo*) arg;
+    t_args_mensajes_master* args = (t_args_mensajes_master*) arg;
     int conexion_master = args->conexion_master;
     t_log* logger = args->logger;
-    t_list* marcos = args->marcos;
-    t_list* tablas_paginas = args->tablas_paginas;
-    int conexion_storage = args->conexion_storage;
-    int tamanio_pagina = args->tamanio_pagina;
-    int query_id = args->query_id;
+
     while(1) {
         int cod_op = recibir_operacion(conexion_master);
-        t_tabla_paginas* tabla_paginas;
-        t_operacion* op = malloc(sizeof(t_operacion));
+
+        if (cod_op == -1) {
+            log_error(logger, "## Master desconectado durante la espera de mensajes.");
+            abort();
+        }
+
+        t_operacion op;
         switch (cod_op) {
             case MENSAJE:
-                *op = recibir_int(conexion_master);
-                switch (*op) {
+                op = recibir_int(conexion_master);
+                switch (op) {
                     case DESALOJAR_QUERY:
-                        for(int i=0; i < list_size(tablas_paginas); i++) {
-                            tabla_paginas = list_get(tablas_paginas, i);
-                            flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, query_id, logger);
-                            log_debug(logger, "## Se flushean todos los File:Tags de la query %d previo a su desalojo", query_id);
-                        }
-    
                         pthread_mutex_lock(&mutex_flag_desalojo);
                         *flag_desalojo = 1;
                         pthread_mutex_unlock(&mutex_flag_desalojo);
@@ -560,31 +566,37 @@ void* esperar_mensaje_master(void* arg) {
                         log_warning(logger, "## Operacion desconocida");
                         break;
                 }
+                break;
 
-                case PAQUETE:
-                    t_list* paquete_recibido = recibir_paquete(conexion_master);
-                    op = list_get(paquete_recibido, 0);
-                    switch (*op) {
-                        case QUERY_NUEVA:
-                            int query_id = *(int*)list_get(paquete_recibido, 1);
-                            char* path_query = list_get(paquete_recibido, 2);
-                            int program_counter = *(int*)list_get(paquete_recibido, 3);
-                            query->id = query_id;
-                            query->program_counter = program_counter;
-                            query->path = strdup(path_query);
-                            log_debug(logger, "## Nueva query recibida");
-                            sem_post(&query_nueva);
-                            break;
+            case PAQUETE:
+                t_list* paquete_recibido = recibir_paquete(conexion_master);
+                op = *(t_operacion*)list_get(paquete_recibido, 0);
+                //log_debug(logger, "## Operacion recibida en paquete: %d", op);
+                switch (op) {
+                    case QUERY_NUEVA:
+                        sem_wait(&esta_libre);
+                        int query_id = *(int*)list_get(paquete_recibido, 1);
+                        char* path_query = list_get(paquete_recibido, 2);
+                        int program_counter = *(int*)list_get(paquete_recibido, 3);
+                        query->id = query_id;
+                        query->program_counter = program_counter;
+                        if (query->path != NULL) {
+                            free(query->path);
+                        }
+                        query->path = strdup(path_query);
+                        log_debug(logger, "## Nueva query recibida");
+                        sem_post(&query_nueva);
+                        break;
 
-                        default:
-                            log_warning(logger, "## Operacion desconocida");
-                    }
-                    list_destroy_and_destroy_elements(paquete_recibido, free);
+                    default:
+                        log_warning(logger, "## Operacion desconocida");
+                }
+                list_destroy_and_destroy_elements(paquete_recibido, free);
+                break;
     
             default:
                 break;
         }
-        free(op);
     }
     return NULL;
 }
@@ -593,6 +605,7 @@ void recibir_queries(int conexion, char* path_queries, int conexion_storage, int
 
     while(1) {
         log_debug(logger, "## Worker listo para esperar una query nueva");
+        sem_post(&esta_libre);
         sem_wait(&query_nueva);
         int* query_id = &(query->id);
         int* program_counter = &(query->program_counter);
@@ -605,6 +618,7 @@ void recibir_queries(int conexion, char* path_queries, int conexion_storage, int
     
         ejecutar_query(query_parseada, conexion, conexion_storage, tamanio_bloque, logger, query_id, *program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero);
 
+        free(full_path_query);
         list_destroy_and_destroy_elements(query_parseada, free);
     }
 

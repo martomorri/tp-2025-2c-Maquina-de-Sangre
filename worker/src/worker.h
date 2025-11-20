@@ -18,12 +18,7 @@ typedef struct {
 typedef struct {
     int conexion_master;
     t_log* logger;
-    t_list* marcos;
-    t_list* tablas_paginas;
-    int conexion_storage;
-    int tamanio_pagina;
-    int query_id;
-} t_args_desalojo;
+} t_args_mensajes_master;
 
 void handshake_master(int, t_modulo, int, t_log*);
 int handshake_storage(int, int, t_log*);
