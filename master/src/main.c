@@ -4,10 +4,8 @@
 
 pthread_mutex_t mutex_workers;
 pthread_mutex_t mutex_queries;
-//pthread_mutex_t mutex_ready_queue;
 pthread_mutex_t mutex_clientes;
-sem_t sem_ready_queries;
-sem_t sem_workers_libres;
+sem_t sem_planificar;
 
 int main(int argc, char* argv[]) {
 
@@ -54,20 +52,16 @@ int main(int argc, char* argv[]) {
     log_debug(logger, "## Master listo para recibir mensajes");
 
     t_list* lista_workers = list_create();
-    //t_queue* cola_ready_queries = queue_create();
     t_list* lista_queries = list_create();
     t_list* lista_clientes = list_create();
 
     pthread_mutex_init(&mutex_workers, NULL);
     pthread_mutex_init(&mutex_queries, NULL);
-    //pthread_mutex_init(&mutex_ready_queue, NULL);
     pthread_mutex_init(&mutex_clientes, NULL);
-    sem_init(&sem_ready_queries, 0, 0);
-    sem_init(&sem_workers_libres, 0, 0);
+    sem_init(&sem_planificar, 0, 0);
 
     t_argumentos_planificador* argumentos = malloc(sizeof(t_argumentos_planificador));
     argumentos->algoritmo_planificacion = algoritmo_planificacion;
-    //argumentos->cola_ready_queries = cola_ready_queries;
     argumentos->lista_queries = lista_queries;
     argumentos->lista_workers = lista_workers;
     argumentos->lista_clientes = lista_clientes;
@@ -86,7 +80,6 @@ int main(int argc, char* argv[]) {
         parametros_conexion->conexion = conexion_cliente;
         parametros_conexion->logger = logger;
         parametros_conexion->lista_workers = lista_workers;
-        //parametros_conexion->cola_ready_queries = cola_ready_queries;
         parametros_conexion->lista_queries = lista_queries;
         parametros_conexion->lista_clientes = lista_clientes;
         parametros_conexion->algoritmo_planificacion = algoritmo_planificacion;
@@ -107,7 +100,6 @@ int main(int argc, char* argv[]) {
 
     pthread_mutex_destroy(&mutex_workers);
     pthread_mutex_destroy(&mutex_queries);
-    //pthread_mutex_destroy(&mutex_ready_queue);
     pthread_mutex_destroy(&mutex_clientes);
     sem_destroy(&sem_workers_libres);
     sem_destroy(&sem_ready_queries);
@@ -119,73 +111,85 @@ int main(int argc, char* argv[]) {
 void* planificador(void* arg) {
     t_argumentos_planificador* argumentos = (t_argumentos_planificador*) arg;
     char* algoritmo_planificacion = argumentos->algoritmo_planificacion;
-    //t_queue* cola_ready_queries = argumentos->cola_ready_queries;
     t_list* lista_queries = argumentos->lista_queries;
     t_list* lista_workers = argumentos->lista_workers;
     t_list* lista_clientes = argumentos->lista_clientes;
     t_log* logger = argumentos->logger;
 
     while (1) {
-        sem_wait(&sem_ready_queries);
-        log_debug(logger, "## Planificador despierta para asignar una Query");
+        sem_wait(&sem_planificar);
+        log_debug(logger, "## Planificador despierta para re-evaluar asignaciones");
 
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_workers);
         pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
 
+        t_list* lista_ready = list_filter(lista_queries, esta_ready);
         t_query* query = NULL;
-        log_debug(logger, "## Planificador eligiendo Query a asignar según %s", algoritmo_planificacion);
+        if (!list_is_empty(lista_ready)) {
+            query = list_get(lista_ready, 0);
+        }
+        list_destroy(lista_ready);
+
+        if (query == NULL) {
+            log_debug(logger, "## No hay queries en READY. Planificador vuelve a dormir.");
+            pthread_mutex_unlock(&mutex_clientes);
+            pthread_mutex_unlock(&mutex_workers);
+            pthread_mutex_unlock(&mutex_queries);
+            continue;
+        }
+
+        t_worker* worker = obtener_worker_libre(lista_workers);
+        if (worker != NULL) {
+            int id_worker = worker->id_worker;
+
+            t_cliente* cliente_w = buscar_cliente_por_worker(lista_clientes, id_worker);
+
+            if (cliente_w != NULL) {
+                if (query->estado == READY && worker->id_query == -1) {
+                    worker->id_query = query->id;
+                    query->estado = EXEC;
+                    enviar_query(cliente_w->conexion, *query);
+                    log_info(logger, "## Se envía la Query %d al Worker %d", query->id, worker->id_worker);
+                } else {
+                    log_debug(logger, "## Inconsistencia detectada: query no READY o worker ya ocupado. Reintentando luego.");
+                }
+            } else {
+                log_error(logger, "## Inconsistencia: cliente del worker %d no encontrado", worker->id_worker);
+            }
+
+            pthread_mutex_unlock(&mutex_clientes);
+            pthread_mutex_unlock(&mutex_workers);
+            pthread_mutex_unlock(&mutex_queries);
+            continue;
+        }
 
         if (string_equals_ignore_case(algoritmo_planificacion, "PRIORIDADES")) {
-            log_debug(logger, "## Planificador verificando si es necesario desalojar alguna Query");
             t_query* victima = chequear_victima_prioridad(lista_queries, logger);
+
             if (victima != NULL) {
                 log_debug(logger, "## Planificador desaloja Query %d por prioridad", victima->id);
-                t_cliente* worker_victima = buscar_worker_por_id_query(lista_clientes, victima->id);
 
-                if (worker_victima) {
-                    desalojar_query(worker_victima, victima, logger, "PRIORIDAD");
-                    sem_post(&sem_ready_queries);
+                t_cliente* cliente_victima = buscar_worker_por_id_query(lista_clientes, victima->id);
+
+                if (cliente_victima) {
+                    desalojar_query(cliente_victima, victima, logger, "PRIORIDAD");
+                    pthread_mutex_unlock(&mutex_clientes);
+                    pthread_mutex_unlock(&mutex_workers);
+                    pthread_mutex_unlock(&mutex_queries);
+                    continue;
+                } else {
+                    log_debug(logger, "## Victima encontrada pero no se encontro cliente-worker asociado, vuelvo a esperar.");
+                    pthread_mutex_unlock(&mutex_clientes);
+                    pthread_mutex_unlock(&mutex_workers);
+                    pthread_mutex_unlock(&mutex_queries);
+                    continue;
                 }
             }
         }
 
-        pthread_mutex_unlock(&mutex_clientes);
-        pthread_mutex_unlock(&mutex_workers);
-        pthread_mutex_unlock(&mutex_queries);
+        log_debug(logger, "## No hay worker libre ni víctima. Planificador vuelve a dormir.");
 
-        pthread_mutex_lock(&mutex_queries);
-        pthread_mutex_lock(&mutex_workers);
-        pthread_mutex_lock(&mutex_clientes);
-        t_list* lista_ready = list_filter(lista_queries, esta_ready);
-        if (!list_is_empty(lista_ready))
-            query = list_get(lista_ready, 0);
-        list_destroy(lista_ready);
-        pthread_mutex_unlock(&mutex_clientes);
-        pthread_mutex_unlock(&mutex_workers);
-        pthread_mutex_unlock(&mutex_queries);
-
-        sem_wait(&sem_workers_libres);
-        pthread_mutex_lock(&mutex_queries);
-        pthread_mutex_lock(&mutex_workers);
-        pthread_mutex_lock(&mutex_clientes);
-
-        t_worker* worker = obtener_worker_libre(lista_workers);
-        int id_worker = worker->id_worker;
-        t_cliente* cliente_w = buscar_cliente_por_worker(lista_clientes, id_worker);
-
-        if (query && worker) {
-            worker->id_query = query->id;
-            query->estado = EXEC;
-            log_debug(logger, "## Planificador detecta Worker libre");
-            enviar_query(cliente_w->conexion, *query);
-            log_info(logger, "## Se envía la Query %d al Worker %d", query->id, worker->id_worker);
-        } else {
-            log_error(logger, "## No se pudo enviar la Query %d", query->id);
-        }
-
-        //pthread_mutex_unlock(&mutex_ready_queue);
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_workers);
         pthread_mutex_unlock(&mutex_queries);
@@ -229,7 +233,6 @@ void atender_cliente(void* parametros)
     int conexion_cliente = parametros_conexion->conexion;
     t_log* logger = parametros_conexion->logger;
     t_list* lista_workers = parametros_conexion->lista_workers;
-    //t_queue* cola_ready_queries = parametros_conexion->cola_ready_queries;
     t_list* lista_queries = parametros_conexion->lista_queries;
     t_list* lista_clientes = parametros_conexion->lista_clientes;
     char* algoritmo_planificacion = parametros_conexion->algoritmo_planificacion;
@@ -284,21 +287,29 @@ void atender_cliente(void* parametros)
 void atender_query_control(int conexion_query_control, t_list* lista, t_log* logger, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion, int tiempo_aging)
 {
     if (lista == NULL || list_size(lista) < 3) {
-        log_error(logger, "## Paquete Query Control inválido: elementos insuficientes. Los elementos recibidos son %d",
-                            list_size(lista));
+        log_error(logger, "## Paquete Query Control inválido: elementos insuficientes. Los elementos recibidos son %d", list_size(lista));
         return;
     }
     
     char* archivo_query = list_get(lista, 1);
     int* prioridad = (int*) list_get(lista, 2);
-
+    
     t_query* query_recibida = malloc(sizeof(t_query));
-    query_recibida->id = asignar_id_query(lista_queries);
     query_recibida->archivo_query = strdup(archivo_query);
     query_recibida->prioridad = *prioridad;
     query_recibida->estado = READY;
     query_recibida->program_counter = 0;
     query_recibida->motivo_finalizacion = "";
+    
+    pthread_mutex_lock(&mutex_queries);
+    query_recibida->id = asignar_id_query(lista_queries);
+
+    if(string_equals_ignore_case(algoritmo_planificacion, "FIFO")) {
+        list_add(lista_queries, query_recibida);
+    } else {
+        list_add_sorted(lista_queries, query_recibida, prioridad_mas_alta);
+    }
+    pthread_mutex_unlock(&mutex_queries);
 
     int id_query = query_recibida->id;
 
@@ -311,36 +322,27 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     list_add(lista_clientes, cliente);
     pthread_mutex_unlock(&mutex_clientes);
 
-    pthread_mutex_lock(&mutex_queries);
-    if(string_equals_ignore_case(algoritmo_planificacion, "FIFO")) {
-        //pthread_mutex_lock(&mutex_ready_queue);
-        list_add(lista_queries, query_recibida);
-        //pthread_mutex_unlock(&mutex_ready_queue);
-    } else {
-        list_add_sorted(lista_queries, query_recibida, prioridad_mas_alta);
-    }
-    pthread_mutex_unlock(&mutex_queries);
 
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_workers);
     pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
+    
     log_info(logger,
         "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d",
         query_recibida->archivo_query,
         query_recibida->prioridad,
         query_recibida->id,
         list_size(lista_workers));
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_workers);
     pthread_mutex_unlock(&mutex_queries);
 
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
+    
     t_list* lista_ready = list_filter(lista_queries, esta_ready);
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_queries);
     log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
@@ -359,7 +361,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         pthread_detach(hilo_aging);
     }
 
-    sem_post(&sem_ready_queries);
+    sem_post(&sem_planificar);
 
     char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
@@ -367,14 +369,13 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     if (status == 0) {
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
+        
         t_estado_query estado = query_recibida->estado;
-        //pthread_mutex_unlock(&mutex_ready_queue);
+        
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_queries);
         
         if (estado == EXEC) {
-            // Buscar el Worker que la estaba ejecutando
             pthread_mutex_lock(&mutex_workers);
             pthread_mutex_lock(&mutex_clientes);
             t_cliente* worker_encontrado = buscar_worker_por_id_query(lista_clientes, id_query);
@@ -385,34 +386,34 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
                 pthread_mutex_lock(&mutex_queries);
                 pthread_mutex_lock(&mutex_workers);
                 pthread_mutex_lock(&mutex_clientes);
-                //pthread_mutex_lock(&mutex_ready_queue);
+                
                 log_debug(logger, "## Se detecta desconexión del Query Control para la Query %d antes de terminar su ejecucion", id_query);
                 query_recibida->motivo_finalizacion = strdup("DESCONEXION");
                 desalojar_query(worker_encontrado, query_recibida, logger, query_recibida->motivo_finalizacion);
-                //pthread_mutex_unlock(&mutex_ready_queue);
+                
                 pthread_mutex_unlock(&mutex_clientes);
                 pthread_mutex_unlock(&mutex_workers);
                 pthread_mutex_unlock(&mutex_queries);
 
                 pthread_mutex_lock(&mutex_queries);
                 pthread_mutex_lock(&mutex_clientes);
-                //pthread_mutex_lock(&mutex_ready_queue);
+                
                 query_recibida->estado = EXIT;
-                //pthread_mutex_unlock(&mutex_ready_queue);
+                
                 pthread_mutex_unlock(&mutex_clientes);
                 pthread_mutex_unlock(&mutex_queries);
             }
         } else if (estado == READY) {
             pthread_mutex_lock(&mutex_queries);
             pthread_mutex_lock(&mutex_clientes);
-            //pthread_mutex_lock(&mutex_ready_queue);
+            
             log_debug(logger, "## Se detecta desconexión del Query Control para la Query %d estando en READY", id_query);
             log_debug(logger,
                 "## Se finaliza la Query %d (%d) - Motivo: DESCONEXION (estaba en READY)",
                 id_query,
                 query_recibida->prioridad);
             query_recibida->estado = EXIT;
-            //pthread_mutex_unlock(&mutex_ready_queue);
+            
             pthread_mutex_unlock(&mutex_clientes);
             pthread_mutex_unlock(&mutex_queries);
         }
@@ -420,36 +421,24 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_workers);
         pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
+        
         log_info(logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d",
                         id_query, query_recibida->prioridad, list_size(lista_workers));
-        //pthread_mutex_unlock(&mutex_ready_queue);
+        
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_workers);
         pthread_mutex_unlock(&mutex_queries);
 
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
+        
         t_list* lista_ready = list_filter(lista_queries, esta_ready);
-        //pthread_mutex_unlock(&mutex_ready_queue);
+        
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_queries);
 
         log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
         list_destroy(lista_ready);
-
-        /*pthread_mutex_lock(&mutex_queries);
-        pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
-        t_cliente* cliente_asociado = buscar_cliente_query(lista_clientes, id_query);
-        //pthread_mutex_unlock(&mutex_ready_queue);
-        pthread_mutex_unlock(&mutex_clientes);
-        pthread_mutex_unlock(&mutex_queries);
-        pthread_mutex_lock(&mutex_clientes);
-        if (cliente_asociado) list_remove_element(lista_clientes, cliente_asociado);
-        pthread_mutex_unlock(&mutex_clientes);
-        liberar_cliente(cliente_asociado);*/
         liberar_conexion(conexion_query_control);
     } else if (status == -1) {
         log_error(logger, "## Ocurrio un error desconocido, llego un mensaje de error de Query Control");
@@ -466,11 +455,11 @@ void* aging_query(void* arg) {
 
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
+    
     int id_query = query->id;
     t_estado_query estado = query->estado;
     log_debug(logger, "## Se lanza el hilo de aging para la Query %d", id_query);
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_queries);
     while (estado != EXIT) {
@@ -478,7 +467,7 @@ void* aging_query(void* arg) {
 
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_clientes);
-        //pthread_mutex_lock(&mutex_ready_queue);
+        
         estado = query->estado;
 
         if (estado == READY) {
@@ -492,7 +481,7 @@ void* aging_query(void* arg) {
                 log_info(logger, "## %d Cambio de prioridad: %d - %d",
                         id_query, prioridad_anterior, nueva_prioridad);
         }
-        //pthread_mutex_unlock(&mutex_ready_queue);
+        
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_queries);
     }
@@ -517,26 +506,12 @@ bool prioridad_mas_alta(void* a, void* b) {
     t_query* q1 = (t_query*) a;
     t_query* q2 = (t_query*) b;
 
-    return q1->prioridad - q2->prioridad;
+    return (q1->prioridad - q2->prioridad) < 0;
 }
 
 int asignar_id_query(t_list* lista_queries)
 {
-    pthread_mutex_lock(&mutex_queries);
-    pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
-
-    int id_query;
-
-    if (list_is_empty(lista_queries)) id_query = 0;
-    else {
-        t_query* ultima_query = list_get(lista_queries, list_size(lista_queries)-1);
-        id_query = ultima_query->id + 1;
-    }
-
-    //pthread_mutex_unlock(&mutex_ready_queue);
-    pthread_mutex_unlock(&mutex_clientes);
-    pthread_mutex_unlock(&mutex_queries);
+    int id_query = list_size(lista_queries);
 
     return id_query;
 }
@@ -589,7 +564,7 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                 *id_worker, list_size(lista_workers));
     pthread_mutex_unlock(&mutex_workers);
 
-    sem_post(&sem_workers_libres);
+    sem_post(&sem_planificar);
 
     while(1) {
         int cod_op = recibir_operacion(conexion_worker);
@@ -608,9 +583,9 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                 pthread_mutex_lock(&mutex_queries);
                 pthread_mutex_lock(&mutex_workers);
                 pthread_mutex_lock(&mutex_clientes);
-                //pthread_mutex_lock(&mutex_ready_queue);
+                
                 query_afectada = buscar_query_en_worker(lista_queries, worker);
-                //pthread_mutex_unlock(&mutex_ready_queue);
+                
                 pthread_mutex_unlock(&mutex_clientes);
                 pthread_mutex_unlock(&mutex_workers);
                 pthread_mutex_unlock(&mutex_queries);
@@ -618,12 +593,12 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                 if (query_afectada != NULL) {
                     pthread_mutex_lock(&mutex_queries);
                     pthread_mutex_lock(&mutex_clientes);
-                    //pthread_mutex_lock(&mutex_ready_queue);
+                    
                     query_afectada->estado = EXIT;
                     query_afectada->motivo_finalizacion = strdup("DESCONEXION");
 
                     avisar_finalizacion_query(lista_clientes, query_afectada, logger);
-                    //pthread_mutex_unlock(&mutex_ready_queue);
+                    
                     pthread_mutex_unlock(&mutex_clientes);
                     pthread_mutex_unlock(&mutex_queries);
                 }
@@ -668,10 +643,10 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                         char* contenido = list_get(lista, 2);
                         pthread_mutex_lock(&mutex_queries);
                         pthread_mutex_lock(&mutex_clientes);
-                        //pthread_mutex_lock(&mutex_ready_queue);
+                        
                         t_cliente* cliente_qc = buscar_cliente_query(lista_clientes, id_query);
                         enviar_mensaje_lectura_qc(query->archivo_query, contenido, cliente_qc->conexion, logger);
-                        //pthread_mutex_unlock(&mutex_ready_queue);
+                        
                         pthread_mutex_unlock(&mutex_clientes);
                         pthread_mutex_unlock(&mutex_queries);
                         log_info(logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control",
@@ -681,10 +656,10 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                     case QUERY_DESALOJADA:
                         pthread_mutex_lock(&mutex_queries);
                         pthread_mutex_lock(&mutex_clientes);
-                        //pthread_mutex_lock(&mutex_ready_queue);
+                        
                         query->program_counter = *(int*)list_get(lista, 2);
-                        sem_post(&sem_workers_libres);
-                        //pthread_mutex_unlock(&mutex_ready_queue);
+                        sem_post(&sem_planificar);
+                        
                         pthread_mutex_unlock(&mutex_clientes);
                         pthread_mutex_unlock(&mutex_queries);
                         break;
@@ -735,20 +710,19 @@ void finalizar_query(t_list* lista_clientes, t_query* query, t_worker* worker, i
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_workers);
     pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
+    
     query->motivo_finalizacion = strdup(motivo_finalizacion);
     query->estado = EXIT;
     avisar_finalizacion_query(lista_clientes, query, logger);
     if (!string_equals_ignore_case(motivo_finalizacion, "EXITO")) {
         log_debug(logger, "## Se terminó la Query %d en el Worker %d con error: %s", id_query, id_worker, motivo_finalizacion);
-        sem_post(&sem_workers_libres);
     }
     else {
         log_info(logger, "## Se terminó la Query %d en el Worker %d", id_query, id_worker);
-        sem_post(&sem_workers_libres);
     }
     worker->id_query = -1;
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    sem_post(&sem_planificar);
+    
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_workers);
     pthread_mutex_unlock(&mutex_queries);
@@ -821,7 +795,7 @@ t_query* buscar_query_id(t_list* lista_queries, int id_query) {
 
     pthread_mutex_lock(&mutex_queries);
     pthread_mutex_lock(&mutex_clientes);
-    //pthread_mutex_lock(&mutex_ready_queue);
+    
     for (int i = 0; i < list_size(lista_queries); i++) {
         t_query* q = list_get(lista_queries, i);
         if (q->id == id_query) {
@@ -829,7 +803,7 @@ t_query* buscar_query_id(t_list* lista_queries, int id_query) {
             break;
         }
     }
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_queries);
 
@@ -883,11 +857,7 @@ void liberar_listas(t_list* lista_queries, t_list* lista_workers)
 {
     pthread_mutex_lock(&mutex_queries);
     list_destroy(lista_queries);
-    pthread_mutex_unlock(&mutex_queries);
-
-    //pthread_mutex_lock(&mutex_ready_queue);
-    //queue_destroy(cola_ready_queries);
-    //pthread_mutex_unlock(&mutex_ready_queue);
+    pthread_mutex_unlock(&mutex_queries);    
 
     pthread_mutex_lock(&mutex_workers);
     list_destroy(lista_workers);

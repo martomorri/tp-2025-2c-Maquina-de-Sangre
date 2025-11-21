@@ -17,7 +17,8 @@ t_list *iniciar_memoria(int tamanio_memoria, int tamanio_bloque_storage, t_log* 
         list_add(marcos, marco);
     }
 
-    log_debug(logger, "## Memoria interna iniciada correctamente");
+    log_debug(logger, "## Memoria interna iniciada correctamente de tamaño %d bytes y %d marcos de %d bytes cada uno",
+              tamanio_memoria, cantidad_marcos, tamanio_bloque_storage);
 
     return marcos;
 }
@@ -57,6 +58,7 @@ t_tabla_paginas *obtener_tabla_paginas(char *file, char *tag, t_list *tablas_pag
 t_marco_pagina *obtener_marco_libre(t_list *marcos, int cantidad_marcos, t_log* logger)
 {
     t_marco_pagina *marco;
+    log_debug(logger, "## Buscando marco libre en memoria de %d marcos totales", cantidad_marcos);
     for (int i = 0; i < cantidad_marcos; i++)
     {
         marco = list_get(marcos, i);
@@ -162,7 +164,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
         if (pagina == NULL || !pagina->presencia)
         {
             log_info(logger,
-                      "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                      "## Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
                       query_id, tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina);
 
             t_respuesta_operacion respuesta = pedir_pagina(tabla_paginas->nombre_file, tabla_paginas->nombre_tag, num_pagina, conexion_storage, contenido, logger, query_id, tamanio_pagina);
@@ -176,6 +178,7 @@ t_respuesta_operacion leer_de_memoria(t_list *marcos, t_tabla_paginas *tabla_pag
                 pagina = nueva_entrada(tabla_paginas, num_pagina, logger);
 
             asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, *contenido, logger, conexion_storage, tamanio_memoria, tamanio_pagina, algoritmo, puntero, query_id);
+            free(*contenido);
         }
         else
         {

@@ -1207,7 +1207,7 @@ void inicializar_fs(int fresh_start, char* punto_montaje, int fs_size, int block
 
         fwrite(bloque, 1, block_size, f);
         fclose(f);
-        log_debug(logger, "## Bloque 0 creado. Contenido: %.*s...", 16, bloque); // Muestra los primeros 16 bytes
+        log_debug(logger, "## Bloque 0 creado. Contenido: %.*s", block_size, bloque);
         free(bloque);
 
         for (int i = 1; i < n_bloques; i++) {

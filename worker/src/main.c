@@ -101,12 +101,12 @@ int main(int argc, char* argv[]) {
     pthread_detach(hilo_desalojo);
     log_debug(logger, "## Hilo creado para esperar mensajes del Master");
     
-    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, &(query->id), query->program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero);
+    ejecutar_query(query_parseada, conexion_master, conexion_storage, block_size_storage, logger, &(query->id), query->program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero, tam_memoria);
 
     free(full_path_query);
     list_destroy_and_destroy_elements(query_parseada, free);
     
-    recibir_queries(conexion_master, path_queries, conexion_storage, block_size_storage, logger, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero);
+    recibir_queries(conexion_master, path_queries, conexion_storage, block_size_storage, logger, tablas_paginas, marcos, retardo_memoria, algoritmo_reemplazo, puntero, tam_memoria);
     
     liberar_conexion(conexion_master);
     
@@ -203,7 +203,7 @@ t_list* parsear_query(char* full_path_query){
     return query_parseada;
 }
 
-void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query, int program_counter, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero) {
+void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_storage, int block_size_storage, t_log* logger, int* id_query, int program_counter, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero, int tamanio_memoria) {
     int cant_instrucciones = list_size(query_parseada);
     log_debug(logger, "## Comienza a ejecutarse la query %d con %d instrucciones", *id_query, cant_instrucciones);
     t_respuesta_operacion respuesta_operacion;
@@ -259,7 +259,7 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
             log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", *id_query, program_counter, instruccion);
 
             t_operacion operacion = obtener_operacion_enum(instruccion, logger);
-            respuesta_operacion = ejecutar_instruccion(operacion, parametros, conexion_storage, conexion_master, block_size_storage, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero, logger, *id_query);
+            respuesta_operacion = ejecutar_instruccion(operacion, parametros, conexion_storage, conexion_master, block_size_storage, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero, logger, *id_query, tamanio_memoria);
 
             log_info(logger, "## Query %d: - Instrucción realizada: %s", *id_query, instruccion);
 
@@ -280,7 +280,7 @@ void ejecutar_query(t_list* query_parseada, int conexion_master, int conexion_st
     }
 }
 
-t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion_storage, int conexion_master, int block_size_storage, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero, t_log* logger, int query_id) {
+t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parametros, int conexion_storage, int conexion_master, int block_size_storage, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero, t_log* logger, int query_id, int tamanio_memoria) {
     t_respuesta_operacion respuesta_operacion = OPERACION_OK;
     switch (instruccion) {
         case CREAR_ARCHIVO:
@@ -294,7 +294,7 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
             break;
 
         case ESCRIBIR_BLOQUE:
-            respuesta_operacion = instruccion_write(parametros, conexion_storage, tablas_paginas, marcos, block_size_storage, retardo_memoria, algoritmo, block_size_storage, puntero, logger, query_id);
+            respuesta_operacion = instruccion_write(parametros, conexion_storage, tablas_paginas, marcos, block_size_storage, retardo_memoria, algoritmo, tamanio_memoria, puntero, logger, query_id);
             break;
 
         case LEER_BLOQUE:
@@ -601,7 +601,7 @@ void* esperar_mensaje_master(void* arg) {
     return NULL;
 }
 
-void recibir_queries(int conexion, char* path_queries, int conexion_storage, int tamanio_bloque, t_log* logger, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero){
+void recibir_queries(int conexion, char* path_queries, int conexion_storage, int tamanio_bloque, t_log* logger, t_list* tablas_paginas, t_list* marcos, int retardo_memoria, char* algoritmo, t_puntero* puntero, int tamanio_memoria) {
 
     while(1) {
         log_debug(logger, "## Worker listo para esperar una query nueva");
@@ -616,7 +616,7 @@ void recibir_queries(int conexion, char* path_queries, int conexion_storage, int
         char* full_path_query = combinar_path_query(path_queries, path_query);
         t_list* query_parseada = parsear_query(full_path_query);
     
-        ejecutar_query(query_parseada, conexion, conexion_storage, tamanio_bloque, logger, query_id, *program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero);
+        ejecutar_query(query_parseada, conexion, conexion_storage, tamanio_bloque, logger, query_id, *program_counter, tablas_paginas, marcos, retardo_memoria, algoritmo, puntero, tamanio_memoria);
 
         free(full_path_query);
         list_destroy_and_destroy_elements(query_parseada, free);
