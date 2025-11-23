@@ -88,8 +88,7 @@ int main(int argc, char* argv[]) {
     t_list* marcos = iniciar_memoria(tam_memoria, block_size_storage, logger);
     t_list* tablas_paginas = list_create();
     t_puntero* puntero = malloc(sizeof(t_puntero));
-    puntero->indice_tabla = 0;
-    puntero->numero_pagina = 0;
+    puntero->id_marco = 0;
     pthread_mutex_init(&mutex_flag_desalojo, NULL);
     pthread_t hilo_desalojo;
 
@@ -298,7 +297,7 @@ t_respuesta_operacion ejecutar_instruccion(t_operacion instruccion, char* parame
             break;
 
         case LEER_BLOQUE:
-            respuesta_operacion = instruccion_read(parametros, conexion_storage, conexion_master, tablas_paginas, marcos, block_size_storage, retardo_memoria, algoritmo, block_size_storage, puntero, logger, query_id);
+            respuesta_operacion = instruccion_read(parametros, conexion_storage, conexion_master, tablas_paginas, marcos, block_size_storage, retardo_memoria, algoritmo, tamanio_memoria, puntero, logger, query_id);
             break;
         
 
@@ -486,9 +485,15 @@ void instruccion_commit(char* parametros, int conexion_storage, t_list* marcos, 
     tag = strdup(dos_puntos + 1);
 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas, logger);
-    flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, query_id, logger);
+    t_respuesta_operacion respuesta = flushear_filetag(marcos, tabla_paginas, conexion_storage, tamanio_pagina, query_id, logger);
+    if(respuesta != OPERACION_OK) {
+        log_error(logger, "## Error al flushear el File:Tag %s:%s antes de commitearlo", nombre_file, tag);
+        free(nombre_file);
+        free(tag);
+        eliminar_paquete(paquete);
+        return;
+    }
     log_debug(logger, "## Se flushea el File:Tag %s:%s antes de commitearlo", nombre_file, tag);
-
     agregar_a_paquete(paquete, nombre_file, strlen(nombre_file)+1);
     agregar_a_paquete(paquete, tag, strlen(tag)+1);
     enviar_paquete(paquete, conexion_storage);
@@ -644,6 +649,12 @@ t_respuesta_operacion instruccion_read(char* parametros, int conexion_storage, i
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas, logger);
 
     t_respuesta_operacion respuesta = leer_de_memoria(marcos, tabla_paginas, a_leer, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero, logger, query_id, &buffer);
+    if (respuesta != OPERACION_OK) {
+        free(buffer);
+        free(nombre_file);
+        free(tag);
+        return respuesta;
+    }
     buffer[a_leer] = '\0';
     log_debug(logger, "## Se lee de memoria el File:Tag %s:%s. Contenido: %s", nombre_file, tag, buffer);
 
@@ -679,6 +690,11 @@ t_respuesta_operacion instruccion_write(char* parametros, int conexion_storage, 
     t_tabla_paginas* tabla_paginas = obtener_tabla_paginas(nombre_file, tag, tablas_paginas, logger);
 
     t_respuesta_operacion respuesta = escribir_en_memoria(marcos, tabla_paginas, contenido, direccion_base, tamanio_pagina, conexion_storage, retardo_memoria, tamanio_memoria, algoritmo, tablas_paginas, puntero, logger, query_id);
+    if (respuesta != OPERACION_OK) {
+        free(nombre_file);
+        free(tag);
+        return respuesta;
+    }
     log_debug(logger, "## Se escribe en memoria en el File:Tag %s:%s. Contenido: %s", nombre_file, tag, contenido);
     free(nombre_file);
     free(tag);
@@ -691,7 +707,6 @@ t_respuesta_operacion instruccion_flush(char* parametros, int conexion_storage, 
     char* nombre_file;
     char* tag;
     char* dos_puntos;
-    //parametro = strtok(NULL," ");
     dos_puntos = strchr(parametro, ':');
     *dos_puntos = '\0';
     nombre_file = strdup(parametros);

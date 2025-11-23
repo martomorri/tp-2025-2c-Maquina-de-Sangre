@@ -26,8 +26,7 @@ typedef struct {
 } t_tabla_paginas;
 
 typedef struct {
-    int indice_tabla;
-    int numero_pagina;
+    int id_marco;
 } t_puntero;
 
 typedef struct {
@@ -64,6 +63,7 @@ void aplicar_retardo_memoria(int);
 t_reemplazo* liberar_marco(t_list*, char*, t_list*, int, int, t_puntero*, t_log*, int);
 t_reemplazo* aplicar_lru(t_list*, t_list*, int, int, t_log*, int);
 t_reemplazo* aplicar_clock_m(t_list*, t_list*, int, t_puntero*, int, t_log*, int);
+t_entrada_pagina* encontrar_pagina_en_marco(t_list*, t_puntero*, t_tabla_paginas**, t_log*);
 void mover_puntero(t_list*, t_puntero*, t_log*);
 void actualizar_lru(t_list*, t_entrada_pagina*);
 void actualizar_clock_m(t_entrada_pagina*);

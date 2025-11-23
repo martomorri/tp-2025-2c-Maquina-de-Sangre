@@ -249,7 +249,7 @@ void* atender_worker(void* arg)
                     datos = malloc(block_size);
                     respuesta = leer_bloque(worker->id_query, conexion_cliente, logger, punto_montaje, nombre_file, nombre_tag, block_size, nro_bloque, datos);
                     t_paquete* bloque_leido = crear_paquete();
-                    agregar_a_paquete(bloque_leido, &respuesta, sizeof(int));
+                    agregar_a_paquete(bloque_leido, &respuesta, sizeof(t_respuesta_operacion));
                     if (respuesta == OPERACION_OK && datos != NULL)
                         agregar_a_paquete(bloque_leido, datos, block_size);
                     enviar_paquete(bloque_leido, conexion_cliente);
