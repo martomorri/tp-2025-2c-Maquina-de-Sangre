@@ -414,21 +414,22 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
             snprintf(path_logical, sizeof(path_logical), "%s/files/%s/%s/logical_blocks/%06d.dat",
                     punto_montaje_global, nombre_file, nombre_tag, i);
 
-            // Obtener a qué bloque físico apunta el link
+            // Obtener número del bloque físico
+            int bloque_fisico = atoi(bloques_array[i]);
             char path_real[1024];
-            ssize_t len = readlink(path_logical, path_real, sizeof(path_real) - 1);
-            if (len != -1)
-                path_real[len] = '\0';
-            else {
+            snprintf(path_real, sizeof(path_real),
+                        "%s/physical_blocks/block%04d.dat",
+                        punto_montaje_global, bloque_fisico);
+
+            // Verificar que el bloque existe
+            struct stat st;
+            if (stat(path_real, &st) == -1) {
+                log_error(logger, "## Error al hacer stat(%s): %s", path_real, strerror(errno));
                 config_destroy(metadata);
                 string_array_destroy(bloques_array);
                 pthread_mutex_unlock(&mutex_fs);
-                log_error(logger, "## No se pudo leer link %s: %s", path_logical, strerror(errno));
                 return -1;
             }
-
-            // Obtener número del bloque físico
-            int bloque_fisico = atoi(bloques_array[i]);
 
             // Eliminar el link lógico
             if (unlink(path_logical) == -1) {
@@ -446,7 +447,6 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
                      id_query, nombre_file, nombre_tag, i, bloque_fisico);
 
             // Verificar si el bloque físico sigue referenciado
-            struct stat st;
             if (stat(path_real, &st) == 0) {
                 if (st.st_nlink == 1) { // ya no hay links duros restantes
                     pthread_mutex_lock(&mutex_bitmap);
@@ -775,9 +775,9 @@ int escribir_bloque(int id_query, int conexion_cliente, t_log* logger, char* pun
     if (nro_bloque * block_size >= config_get_int_value(metadata, "TAMAÑO")) {
         config_destroy(metadata);
         pthread_mutex_unlock(&mutex_fs);
-        log_error(logger, "## Error: Operación fuera de límite en %s:%s - Bloque %d",
+        log_error(logger, "## Error: Escritura fuera de límite en %s:%s - Bloque %d",
                   nombre_file, nombre_tag, nro_bloque);
-        return ERROR_OPERACION_FUERA_LIMITE;
+        return ERROR_ESCRITURA_FUERA_LIMITE;
     }
 
     char** bloques_array = config_get_array_value(metadata, "BLOCKS");
@@ -964,9 +964,9 @@ int leer_bloque(int id_query, int conexion_cliente, t_log* logger, char* punto_m
     if (nro_bloque * block_size >= config_get_int_value(metadata, "TAMAÑO")) {
         config_destroy(metadata);
         pthread_mutex_unlock(&mutex_fs);
-        log_error(logger, "## Error: Operación fuera de límite en %s:%s - Bloque %d",
+        log_error(logger, "## Error: Lectura fuera de límite en %s:%s - Bloque %d",
                   nombre_file, nombre_tag, nro_bloque);
-        return ERROR_OPERACION_FUERA_LIMITE;
+        return ERROR_LECTURA_FUERA_LIMITE;
     }
 
     config_destroy(metadata);

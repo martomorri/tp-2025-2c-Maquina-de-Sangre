@@ -477,9 +477,11 @@ void* aging_query(void* arg) {
     
             list_sort(lista_queries, prioridad_mas_alta);
     
-            if (prioridad_anterior != nueva_prioridad)
+            if (prioridad_anterior != nueva_prioridad) {
                 log_info(logger, "## %d Cambio de prioridad: %d - %d",
                         id_query, prioridad_anterior, nueva_prioridad);
+                sem_post(&sem_planificar);
+            }
         }
         
         pthread_mutex_unlock(&mutex_clientes);
@@ -689,15 +691,20 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                         break;
 
                     case ERROR_ESCRITURA_NO_PERMITIDA:
-                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR ESCRITURA NO PERMITIDA", logger);
+                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR ESCRITURA NO PERMITIDA (ARCHIVO COMMITED)", logger);
                         break;
 
-                    case ERROR_OPERACION_FUERA_LIMITE:
-                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR OPERACION LECTURA O ESCRITURA FUERA DE LIMITE", logger);
+                    case ERROR_LECTURA_FUERA_LIMITE:
+                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR OPERACION LECTURA FUERA DE LIMITE", logger);
+                        break;
+
+                    case ERROR_ESCRITURA_FUERA_LIMITE:
+                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR OPERACION ESCRITURA FUERA DE LIMITE", logger);
                         break;
                     
                     default:
                         log_error(logger, "## Se recibio un mensaje desconocido");
+                        finalizar_query(lista_clientes, query, worker, id_worker, id_query, "ERROR DESCONOCIDO", logger);
                         break;
                 }
                 list_destroy_and_destroy_elements(lista, free);
