@@ -481,6 +481,11 @@ void* aging_query(void* arg) {
                 log_info(logger, "## %d Cambio de prioridad: %d - %d",
                         id_query, prioridad_anterior, nueva_prioridad);
                 sem_post(&sem_planificar);
+            } else {
+                log_debug(logger, "## %d No hubo cambio de prioridad: %d",
+                        id_query, prioridad_anterior);
+                log_debug(logger, "## Se termina el hilo de aging para la Query %d", id_query);
+                break;
             }
         }
         

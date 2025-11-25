@@ -249,6 +249,8 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
                 pagina = nueva_entrada(tabla_paginas, num_pagina, logger);
 
             asignar_marco(marcos, tablas_paginas, tabla_paginas, pagina, contenido, logger, conexion_storage, tamanio_memoria, tamanio_pagina, algoritmo, puntero, query_id);
+            
+            if(contenido) free(contenido);
         }
 
         marco = list_get(marcos, pagina->id_marco);
@@ -280,8 +282,6 @@ t_respuesta_operacion escribir_en_memoria(t_list *marcos, t_tabla_paginas *tabla
         desplazamiento = 0;
         espacio_disponible = tamanio_pagina;
     }
-
-    if(contenido) free(contenido);
 
     return OPERACION_OK;
 }

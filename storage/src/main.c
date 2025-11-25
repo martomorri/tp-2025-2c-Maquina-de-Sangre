@@ -337,7 +337,6 @@ int crear_file(int id_query, int conexion_cliente, t_log* logger, char* punto_mo
     return OPERACION_OK;
 }
 
-// Revisar cuando se sepa bien la teoria de FS
 int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* punto_montaje_global, int block_size, t_bitarray* bitmap_global, char* nombre_file, char* nombre_tag, int nuevo_tamanio) {
     pthread_mutex_lock(&mutex_fs);
 
@@ -439,7 +438,8 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
                 log_error(logger, "## Error eliminando bloque lógico %s: %s", path_logical, strerror(errno));
                 return -1;
             }
-            string_array_pop(bloques_array);
+            char* bloque_logico_eliminado = string_array_pop(bloques_array);
+            free(bloque_logico_eliminado);
 
             // LOG OBLIGATORIO: Hard Link Eliminado
             log_info(logger,
@@ -457,7 +457,11 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
                              id_query, bloque_fisico);
                 }
             } else {
+                config_destroy(metadata);
+                string_array_destroy(bloques_array);
+                pthread_mutex_unlock(&mutex_fs);
                 log_error(logger, "## Error al hacer stat(%s): %s", path_real, strerror(errno));
+                return -1;
             }
         }
     }
@@ -473,14 +477,13 @@ int truncar_file_tag(int id_query, int conexion_cliente, t_log* logger, char* pu
     config_set_value(metadata, "TAMAÑO", tamanio_str);
     log_debug(logger, "## Metadata actualizado de %s:%s - Nuevo tamaño: %d bytes - Nuevos bloques: %s",
               nombre_file, nombre_tag, nuevo_tamanio, bloques_str);
+    
     free(tamanio_str);
     free(bloques_str);
     free(joined);
     config_save(metadata);
-    config_destroy(metadata);
-
-
     string_array_destroy(bloques_array);
+    config_destroy(metadata);
 
     pthread_mutex_unlock(&mutex_fs);
 
