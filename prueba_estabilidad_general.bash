@@ -4,16 +4,6 @@ echo "Iniciando prueba de estabilidad general..."
 
 BASE_DIR=$(pwd)
 
-# Iniciar Storage
-echo "Iniciando Storage en nueva terminal..."
-xterm -T "STORAGE" -e "cd '$BASE_DIR/storage' && make clean && make && clear && ./bin/storage prueba_estabilidad.config; bash" &
-sleep 2
-
-# Iniciar Master
-echo "Iniciando Master en nueva terminal..."
-xterm -T "MASTER" -e "cd '$BASE_DIR/master' && make clean && make && clear && ./bin/master prueba_estabilidad.config; bash" &
-sleep 2
-
 # Iniciar Workers 1 y 2
 for i in {1..2}; do
     echo "Iniciando Worker $i en nueva terminal..."
