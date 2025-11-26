@@ -266,7 +266,7 @@ void atender_cliente(void* parametros)
                         break;
 
                     case MODULO_WORKER:
-                        atender_worker(conexion_cliente, handshake, logger, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion);
+                        atender_worker(conexion_cliente, handshake, logger, lista_workers, lista_clientes, lista_queries, algoritmo_planificacion, tiempo_aging);
                         break;
 
                     default:
@@ -349,7 +349,7 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     pthread_mutex_unlock(&mutex_queries);
     log_debug(logger, "## Nivel de multiprogramacion (cantidad de queries en READY): %d", list_size(lista_ready));
     list_destroy(lista_ready);
-
+    
     if (string_equals_ignore_case(algoritmo_planificacion, "PRIORIDADES") && tiempo_aging > 0) {
         log_debug(logger, "## El algoritmo de planificacion es %s, se lanza el hilo de aging con un tiempo de aging de %d ms para la Query %d", algoritmo_planificacion, tiempo_aging, id_query);
         t_argumentos_aging* argumentos = malloc(sizeof(t_argumentos_aging));
@@ -364,6 +364,13 @@ void atender_query_control(int conexion_query_control, t_list* lista, t_log* log
     }
 
     sem_post(&sem_planificar);
+
+    /*pthread_mutex_lock(&mutex_queries);
+    pthread_mutex_lock(&mutex_clientes);
+    t_estado_query estado = query_recibida->estado;
+    pthread_mutex_unlock(&mutex_clientes);
+    pthread_mutex_unlock(&mutex_queries);
+    if (estado == READY) // sem_post(&sem_activar_aging);*/
 
     char buffer[1];
     int status = recv(conexion_query_control, buffer, sizeof(buffer), 0);
@@ -464,7 +471,8 @@ void* aging_query(void* arg) {
     
     pthread_mutex_unlock(&mutex_clientes);
     pthread_mutex_unlock(&mutex_queries);
-    while (estado != EXIT) {
+    while (estado == READY) {
+        // sem_wait(&sem_activar_aging);
         usleep(tiempo_aging*1000);
 
         pthread_mutex_lock(&mutex_queries);
@@ -483,17 +491,20 @@ void* aging_query(void* arg) {
                 log_info(logger, "## %d Cambio de prioridad: %d - %d",
                         id_query, prioridad_anterior, nueva_prioridad);
                 sem_post(&sem_planificar);
+                // sem_post(&sem_activar_aging);
             } else {
                 log_debug(logger, "## %d No hubo cambio de prioridad: %d",
                         id_query, prioridad_anterior);
                 log_debug(logger, "## Se termina el hilo de aging para la Query %d", id_query);
+                pthread_mutex_unlock(&mutex_clientes);
+                pthread_mutex_unlock(&mutex_queries);
                 break;
             }
-        } else if (estado == EXEC) {
+        } /*else if (estado == EXEC) {
             log_debug(logger, "## La Query %d está en EXEC, el hilo de aging se duerme", id_query);
             pthread_mutex_unlock(&mutex_clientes);
             pthread_mutex_unlock(&mutex_queries);
-            sem_wait(&sem_activar_aging);
+            // sem_wait(&sem_activar_aging);
             log_debug(logger, "## La Query %d despierta el hilo de aging", id_query);
             pthread_mutex_lock(&mutex_queries);
             pthread_mutex_lock(&mutex_clientes);
@@ -501,7 +512,9 @@ void* aging_query(void* arg) {
             pthread_mutex_unlock(&mutex_clientes);
             pthread_mutex_unlock(&mutex_queries);
             continue;
-        }
+        }*/
+
+        estado = query->estado;
 
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_queries);
@@ -527,7 +540,13 @@ bool prioridad_mas_alta(void* a, void* b) {
     t_query* q1 = (t_query*) a;
     t_query* q2 = (t_query*) b;
 
-    return (q1->prioridad - q2->prioridad) < 0;
+    // Primer criterio: prioridad (menor prioridad = más alto en el orden)
+    if (q1->prioridad != q2->prioridad) {
+        return q1->prioridad < q2->prioridad;
+    }
+
+    // Segundo criterio: id_query
+    return q1->id < q2->id;
 }
 
 int asignar_id_query(t_list* lista_queries)
@@ -552,10 +571,9 @@ void desalojar_query(t_cliente* worker, t_query* query, t_log* logger, char* mot
         query->prioridad,
         ((t_worker*) worker->info)->id_worker,
         motivo);
-    sem_post(&sem_activar_aging);
 }
 
-void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion)
+void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion, int tiempo_aging)
 {
     if (lista == NULL || list_size(lista) < 2) {
         log_error(logger, "## Handshake Worker inválido");
@@ -678,12 +696,20 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                     case QUERY_DESALOJADA:
                         pthread_mutex_lock(&mutex_queries);
                         pthread_mutex_lock(&mutex_clientes);
-                        
                         query->program_counter = *(int*)list_get(lista, 2);
                         sem_post(&sem_planificar);
-                        
                         pthread_mutex_unlock(&mutex_clientes);
                         pthread_mutex_unlock(&mutex_queries);
+                        // Se lanza el hilo de aging nuevamente si corresponde
+                        t_argumentos_aging* argumentos = malloc(sizeof(t_argumentos_aging));
+                        argumentos->query = query;
+                        argumentos->tiempo_aging = tiempo_aging;
+                        argumentos->lista_queries = lista_queries;
+                        argumentos->logger = logger;
+
+                        pthread_t hilo_aging;
+                        pthread_create(&hilo_aging, NULL, aging_query, argumentos);
+                        pthread_detach(hilo_aging);
                         break;
                     
                     case FIN_QUERY:

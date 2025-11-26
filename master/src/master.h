@@ -5,16 +5,13 @@
 
 extern pthread_mutex_t mutex_workers;
 extern pthread_mutex_t mutex_queries;
-//extern pthread_mutex_t mutex_ready_queue;
 extern pthread_mutex_t mutex_clientes;
-extern sem_t sem_ready_queries;
-extern sem_t sem_workers_libres;
+extern sem_t sem_planificar;
 
 typedef struct {
     int conexion;
     t_log* logger;
     t_list* lista_workers;
-    //t_queue* cola_ready_queries;
     t_list* lista_queries;
     t_list* lista_clientes;
     char* algoritmo_planificacion;
@@ -30,7 +27,6 @@ typedef struct {
 
 typedef struct {
     char* algoritmo_planificacion;
-    //t_queue* cola_ready_queries;
     t_list* lista_queries;
     t_list* lista_workers;
     t_list* lista_clientes;
@@ -47,7 +43,7 @@ t_cliente* buscar_worker_por_id_query(t_list*, int);
 bool prioridad_mas_alta(void*, void*);
 int asignar_id_query(t_list*);
 void desalojar_query(t_cliente*, t_query*, t_log*, char*);
-void atender_worker(int, t_list*, t_log*, t_list*, t_list*, t_list*, char*);
+void atender_worker(int, t_list*, t_log*, t_list*, t_list*, t_list*, char*, int);
 void finalizar_query(t_list*, t_query*, t_worker*, int, int, char*, t_log*);
 t_cliente* buscar_cliente_query(t_list*, int);
 void enviar_mensaje_lectura_qc(char*, char*, int, t_log*);

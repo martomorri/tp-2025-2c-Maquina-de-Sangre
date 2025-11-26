@@ -69,6 +69,7 @@ typedef struct {
     t_estado_query estado;
     int program_counter;
     char* motivo_finalizacion;
+    char* motivo_desalojo;
 } t_query;
 
 typedef struct {
