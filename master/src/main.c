@@ -6,6 +6,7 @@ pthread_mutex_t mutex_workers;
 pthread_mutex_t mutex_queries;
 pthread_mutex_t mutex_clientes;
 sem_t sem_planificar;
+sem_t sem_activar_aging;
 
 int main(int argc, char* argv[]) {
 
@@ -59,6 +60,7 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&mutex_queries, NULL);
     pthread_mutex_init(&mutex_clientes, NULL);
     sem_init(&sem_planificar, 0, 0);
+    sem_init(&sem_activar_aging, 0, 0);
 
     t_argumentos_planificador* argumentos = malloc(sizeof(t_argumentos_planificador));
     argumentos->algoritmo_planificacion = algoritmo_planificacion;
@@ -101,8 +103,8 @@ int main(int argc, char* argv[]) {
     pthread_mutex_destroy(&mutex_workers);
     pthread_mutex_destroy(&mutex_queries);
     pthread_mutex_destroy(&mutex_clientes);
-    sem_destroy(&sem_workers_libres);
-    sem_destroy(&sem_ready_queries);
+    sem_destroy(&sem_planificar);
+    sem_destroy(&sem_activar_aging);
     terminar_programa(conexion_servidor, logger, config);
 
     return 0;
@@ -467,7 +469,7 @@ void* aging_query(void* arg) {
 
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_clientes);
-        
+
         estado = query->estado;
 
         if (estado == READY) {
@@ -487,8 +489,20 @@ void* aging_query(void* arg) {
                 log_debug(logger, "## Se termina el hilo de aging para la Query %d", id_query);
                 break;
             }
+        } else if (estado == EXEC) {
+            log_debug(logger, "## La Query %d está en EXEC, el hilo de aging se duerme", id_query);
+            pthread_mutex_unlock(&mutex_clientes);
+            pthread_mutex_unlock(&mutex_queries);
+            sem_wait(&sem_activar_aging);
+            log_debug(logger, "## La Query %d despierta el hilo de aging", id_query);
+            pthread_mutex_lock(&mutex_queries);
+            pthread_mutex_lock(&mutex_clientes);
+            estado = query->estado;
+            pthread_mutex_unlock(&mutex_clientes);
+            pthread_mutex_unlock(&mutex_queries);
+            continue;
         }
-        
+
         pthread_mutex_unlock(&mutex_clientes);
         pthread_mutex_unlock(&mutex_queries);
     }
@@ -538,6 +552,7 @@ void desalojar_query(t_cliente* worker, t_query* query, t_log* logger, char* mot
         query->prioridad,
         ((t_worker*) worker->info)->id_worker,
         motivo);
+    sem_post(&sem_activar_aging);
 }
 
 void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion)
