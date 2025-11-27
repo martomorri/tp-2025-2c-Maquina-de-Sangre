@@ -42,6 +42,7 @@ void atender_query_control(int, t_list*, t_log*, t_list*, t_list*, t_list*, char
 void* aging_query(void*);
 t_cliente* buscar_worker_por_id_query(t_list*, int);
 bool prioridad_mas_alta(void*, void*);
+void reposicionar_por_aging(t_list*, t_query*);
 int asignar_id_query(t_list*);
 void desalojar_query(t_cliente*, t_query*, t_log*, char*);
 void atender_worker(int, t_list*, t_log*, t_list*, t_list*, t_list*, char*, int);

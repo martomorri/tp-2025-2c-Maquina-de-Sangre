@@ -485,7 +485,8 @@ void* aging_query(void* arg) {
             if (prioridad_anterior > 0) query->prioridad--;
             int nueva_prioridad = query->prioridad;
     
-            list_sort(lista_queries, prioridad_mas_alta);
+            // list_sort(lista_queries, prioridad_mas_alta);
+            reposicionar_por_aging(lista_queries, query);
     
             if (prioridad_anterior != nueva_prioridad) {
                 log_info(logger, "## %d Cambio de prioridad: %d - %d",
@@ -540,13 +541,21 @@ bool prioridad_mas_alta(void* a, void* b) {
     t_query* q1 = (t_query*) a;
     t_query* q2 = (t_query*) b;
 
-    // Primer criterio: prioridad (menor prioridad = más alto en el orden)
-    if (q1->prioridad != q2->prioridad) {
-        return q1->prioridad < q2->prioridad;
-    }
+    return q1->prioridad < q2->prioridad;
+}
 
-    // Segundo criterio: id_query
-    return q1->id < q2->id;
+void reposicionar_por_aging(t_list* lista, t_query* q) {
+    // lista protegida por mutex por quien llame
+    list_remove_element(lista, q); // quito la query actual de la lista
+
+    int pos = 0;
+    for (; pos < list_size(lista); pos++) {
+        t_query* other = list_get(lista, pos);
+        // Mantener a los que tienen misma prioridad delante: 
+        // avanzo sobre equals, paro en el primer other con prioridad > q->prioridad
+        if (other->prioridad > q->prioridad) break;
+    }
+    list_add_in_index(lista, pos, q);
 }
 
 int asignar_id_query(t_list* lista_queries)
@@ -578,6 +587,7 @@ void desalojar_query(t_cliente* worker, t_query* query, t_log* logger, char* mot
         query->prioridad,
         ((t_worker*) worker->info)->id_worker,
         motivo);
+    sem_post(&sem_planificar);
 }
 
 void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* lista_workers, t_list* lista_clientes, t_list* lista_queries, char* algoritmo_planificacion, int tiempo_aging)
