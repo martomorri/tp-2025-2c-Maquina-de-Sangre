@@ -6,7 +6,7 @@ pthread_mutex_t mutex_workers;
 pthread_mutex_t mutex_queries;
 pthread_mutex_t mutex_clientes;
 sem_t sem_planificar;
-sem_t sem_activar_aging;
+sem_t sem_aviso_desalojo;
 
 int main(int argc, char* argv[]) {
 
@@ -60,7 +60,7 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&mutex_queries, NULL);
     pthread_mutex_init(&mutex_clientes, NULL);
     sem_init(&sem_planificar, 0, 0);
-    sem_init(&sem_activar_aging, 0, 0);
+    sem_init(&sem_aviso_desalojo, 0, 0);
 
     t_argumentos_planificador* argumentos = malloc(sizeof(t_argumentos_planificador));
     argumentos->algoritmo_planificacion = algoritmo_planificacion;
@@ -104,7 +104,7 @@ int main(int argc, char* argv[]) {
     pthread_mutex_destroy(&mutex_queries);
     pthread_mutex_destroy(&mutex_clientes);
     sem_destroy(&sem_planificar);
-    sem_destroy(&sem_activar_aging);
+    sem_destroy(&sem_aviso_desalojo);
     terminar_programa(conexion_servidor, logger, config);
 
     return 0;
@@ -565,6 +565,13 @@ void desalojar_query(t_cliente* worker, t_query* query, t_log* logger, char* mot
         ((t_worker*) worker->info)->id_worker);
     query->estado = READY;
     ((t_worker*) worker->info)->id_query = -1;
+    pthread_mutex_unlock(&mutex_clientes);
+    pthread_mutex_unlock(&mutex_workers);
+    pthread_mutex_unlock(&mutex_queries);
+    sem_wait(&sem_aviso_desalojo);
+    pthread_mutex_lock(&mutex_queries);
+    pthread_mutex_lock(&mutex_workers);
+    pthread_mutex_lock(&mutex_clientes);
     log_info(logger,
         "## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",
         query->id,
@@ -694,6 +701,7 @@ void atender_worker(int conexion_worker, t_list* lista, t_log* logger, t_list* l
                         break;
 
                     case QUERY_DESALOJADA:
+                        sem_post(&sem_aviso_desalojo);
                         pthread_mutex_lock(&mutex_queries);
                         pthread_mutex_lock(&mutex_clientes);
                         query->program_counter = *(int*)list_get(lista, 2);

@@ -7,6 +7,7 @@ extern pthread_mutex_t mutex_workers;
 extern pthread_mutex_t mutex_queries;
 extern pthread_mutex_t mutex_clientes;
 extern sem_t sem_planificar;
+extern sem_t sem_aviso_desalojo;
 
 typedef struct {
     int conexion;
