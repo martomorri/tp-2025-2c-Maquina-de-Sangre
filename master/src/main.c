@@ -208,22 +208,32 @@ t_worker* obtener_worker_libre(t_list* lista_workers) {
 }
 
 t_query* chequear_victima_prioridad(t_list* lista_queries, t_log* logger) {
-    t_query* victima = NULL;
     t_query* candidata = NULL;
+    t_query* victima = NULL;
+
+    for (int i = 0; i < list_size(lista_queries); i++) {
+        t_query* q = list_get(lista_queries, i);
+        if (q->estado == READY) {
+            candidata = q;
+            break;
+        }
+    }
 
     for (int i = 0; i < list_size(lista_queries); i++) {
         t_query* q = list_get(lista_queries, i);
 
-        if (q->estado == READY && candidata == NULL)
-            candidata = q;
-
-        if (q->estado == EXEC && candidata && candidata->prioridad < q->prioridad) {
-            victima = q;
-            log_debug(logger, "## Victima encontrada: Query %d con prioridad %d (candidata: %d con prioridad %d)",
-                      victima->id, victima->prioridad,
-                      candidata->id, candidata->prioridad);
-            break;
+        if (q->estado == EXEC && q->prioridad > candidata->prioridad) {
+            if (victima == NULL || q->prioridad > victima->prioridad) {
+                victima = q;
+            }
         }
+    }
+
+    if (victima != NULL) {
+        log_debug(logger,
+                  "## Victima encontrada: Query %d con prioridad %d (candidata READY: %d con prioridad %d)",
+                  victima->id, victima->prioridad,
+                  candidata->id, candidata->prioridad);
     }
 
     return victima;
